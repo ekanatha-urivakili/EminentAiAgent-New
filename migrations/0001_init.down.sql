@@ -1,0 +1,19 @@
+-- Rollback initial schema
+DROP TABLE IF EXISTS settings;
+DROP TABLE IF EXISTS audit_events;
+DROP TABLE IF EXISTS work_items;
+DROP TABLE IF EXISTS policy_rules;
+DROP TABLE IF EXISTS connector_secrets;
+DROP TABLE IF EXISTS connectors;
+DROP TABLE IF EXISTS approvals;
+DROP TABLE IF EXISTS agent_steps;
+DROP TABLE IF EXISTS agent_runs;
+DROP TABLE IF EXISTS message_attachments;
+DROP TABLE IF EXISTS files;
+DROP TABLE IF EXISTS generations;
+DROP TABLE IF EXISTS branches;
+DROP TABLE IF EXISTS messages;
+DROP TABLE IF EXISTS conversations;
+DROP TABLE IF EXISTS password_resets;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;

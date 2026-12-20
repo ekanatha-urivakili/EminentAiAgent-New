@@ -1,0 +1,22 @@
+# Local secrets & env
+.env
+secrets/*
+!secrets/.gitkeep
+
+# Build outputs
+bin/
+dist/
+*.exe
+*.test
+*.out
+coverage.html
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Runtime / data
+*.db
+*.sqlite
+tmp/

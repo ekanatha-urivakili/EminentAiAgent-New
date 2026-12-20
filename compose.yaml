@@ -1,0 +1,151 @@
+name: eminentai-local
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: cmd/gateway/Dockerfile
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-5210}:8080"
+    environment:
+      APP_ADDR: ":8080"
+      GOMEMLIMIT: "192MiB"
+      GOGC: "100"
+      DEFAULT_MODEL: "${DEFAULT_MODEL:-qwen3.5:4b}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+      HOST_BRIDGE_URL: "${HOST_BRIDGE_URL:-http://host.docker.internal:5211}"
+      WORKSPACE_RUNNER_SOCK: "/run/eai-ipc/runner.sock"
+      POSTGRES_HOST: "postgres"
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: "eminentai"
+      POSTGRES_USER: "eai_app"
+      POSTGRES_PASSWORD_FILE: "/run/secrets/pg_password"
+      REDIS_ADDR: "redis:6379"
+      REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+      FILES_DIR: "/data/files"
+      TZ: "${TZ:-Europe/London}"
+    secrets:
+      - bridge_token
+      - mcp_token
+      - data_key
+      - pg_password
+      - redis_password
+    volumes:
+      - eai-files:/data/files
+      - eai-ipc:/run/eai-ipc
+    networks:
+      - edge
+      - data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/gateway", "healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    logging: *default-logging
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: "eminentai"
+      POSTGRES_USER: "eai_app"
+      POSTGRES_PASSWORD_FILE: "/run/secrets/pg_password"
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=64MB"
+      - "-c"
+      - "work_mem=2MB"
+      - "-c"
+      - "maintenance_work_mem=32MB"
+      - "-c"
+      - "effective_cache_size=192MB"
+      - "-c"
+      - "max_connections=25"
+      - "-c"
+      - "wal_buffers=4MB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "synchronous_commit=on"
+    secrets:
+      - pg_password
+    volumes:
+      - eai-pgdata:/var/lib/postgresql/data
+    networks:
+      - data
+    mem_limit: 512m
+    shm_size: 64m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eai_app -d eminentai"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    command:
+      - "sh"
+      - "-c"
+      - "exec redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru --requirepass \"$(cat /run/secrets/redis_password)\""
+    secrets:
+      - redis_password
+    networks:
+      - data
+    mem_limit: 192m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    networks:
+      - data
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
+networks:
+  edge: {}
+  data:
+    internal: true
+
+volumes:
+  eai-pgdata: {}
+  eai-files: {}
+  eai-ipc: {}
+
+secrets:
+  bridge_token: { file: ./secrets/bridge_token }
+  mcp_token: { file: ./secrets/mcp_token }
+  data_key: { file: ./secrets/data_key }
+  pg_password: { file: ./secrets/pg_password }
+  redis_password: { file: ./secrets/redis_password }
