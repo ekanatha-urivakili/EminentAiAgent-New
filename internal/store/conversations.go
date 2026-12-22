@@ -46,6 +46,7 @@ type Message struct {
 	Intent         *string    `json:"intent,omitempty"`
 	RouteSource    *string    `json:"route_source,omitempty"`
 	Status         string     `json:"status"`
+	Feedback       *int16     `json:"feedback,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
@@ -111,7 +112,7 @@ func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived b
 		  FROM conversations
 		 WHERE user_id = $1
 		   AND archived = $2
-		   AND ($3 = '' OR title ILIKE '%' || $3 || '%')
+		   AND ($3 = '' OR strpos(lower(title), lower($3)) > 0)
 		 ORDER BY updated_at DESC
 		 LIMIT $4
 	`, userID, archived, titleFilter, limit)
@@ -148,19 +149,19 @@ func (d *DB) GetBranchPath(ctx context.Context, userID, branchID uuid.UUID) ([]M
 	rows, err := d.Pool.Query(ctx, `
 		WITH RECURSIVE path AS (
 			SELECT m.id, m.conversation_id, m.parent_id, m.role, m.content, m.prompt_suffix,
-			       m.thinking, m.model, m.intent, m.route_source, m.status, m.created_at, 0 AS depth
+			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.created_at, 0 AS depth
 			  FROM messages m
 			  JOIN branches b ON b.head_message_id = m.id
 			  JOIN conversations c ON c.id = b.conversation_id
 			 WHERE b.id = $1 AND c.user_id = $2
 			UNION ALL
 			SELECT m.id, m.conversation_id, m.parent_id, m.role, m.content, m.prompt_suffix,
-			       m.thinking, m.model, m.intent, m.route_source, m.status, m.created_at, p.depth + 1
+			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.created_at, p.depth + 1
 			  FROM messages m
 			  JOIN path p ON m.id = p.parent_id AND m.conversation_id = p.conversation_id
 		)
 		SELECT id, conversation_id, parent_id, role, content, prompt_suffix,
-		       thinking, model, intent, route_source, status, created_at
+		       thinking, model, intent, route_source, status, feedback, created_at
 		  FROM path
 		 ORDER BY depth DESC
 	`, branchID, userID)
@@ -174,13 +175,32 @@ func (d *DB) GetBranchPath(ctx context.Context, userID, branchID uuid.UUID) ([]M
 		var m Message
 		if err := rows.Scan(
 			&m.ID, &m.ConversationID, &m.ParentID, &m.Role, &m.Content, &m.PromptSuffix,
-			&m.Thinking, &m.Model, &m.Intent, &m.RouteSource, &m.Status, &m.CreatedAt,
+			&m.Thinking, &m.Model, &m.Intent, &m.RouteSource, &m.Status, &m.Feedback, &m.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		msgs = append(msgs, m)
 	}
-	return msgs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read branch path: %w", err)
+	}
+	if len(msgs) > 0 {
+		return msgs, nil
+	}
+	rows.Close()
+	// Tell an empty branch apart from one that is missing or owned by someone else.
+	var exists bool
+	err = d.Pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM branches b JOIN conversations c ON c.id = b.conversation_id
+		                WHERE b.id = $1 AND c.user_id = $2)
+	`, branchID, userID).Scan(&exists)
+	if err != nil {
+		return nil, fmt.Errorf("check branch: %w", err)
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	return msgs, nil
 }
 
 // AppendMessage inserts a message onto a branch and advances head_message_id + revision atomically.
@@ -241,7 +261,8 @@ func (d *DB) AppendMessage(ctx context.Context, userID, branchID uuid.UUID, expe
 }
 
 // ForkBranch creates a new branch pointing at a chosen immutable message (1-row insert).
-func (d *DB) ForkBranch(ctx context.Context, userID, sourceMessageID uuid.UUID, name string) (Branch, error) {
+// The message must belong to the same conversation as sourceBranchID.
+func (d *DB) ForkBranch(ctx context.Context, userID, sourceBranchID, sourceMessageID uuid.UUID, name string) (Branch, error) {
 	if name == "" {
 		name = "fork"
 	}
@@ -250,8 +271,9 @@ func (d *DB) ForkBranch(ctx context.Context, userID, sourceMessageID uuid.UUID, 
 		SELECT m.conversation_id
 		  FROM messages m
 		  JOIN conversations c ON c.id = m.conversation_id
+		  JOIN branches b ON b.conversation_id = m.conversation_id AND b.id = $3
 		 WHERE m.id = $1 AND c.user_id = $2
-	`, sourceMessageID, userID).Scan(&convID)
+	`, sourceMessageID, userID, sourceBranchID).Scan(&convID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Branch{}, ErrNotFound
 	}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -18,12 +19,42 @@ const (
 	maxNDJSONLineBytes = 4 << 20 // 4 MiB
 )
 
+// ErrIncompleteStream means the connection closed before Ollama sent its final "done" chunk.
+var ErrIncompleteStream = errors.New("ollama stream ended before completion")
+
 // Message represents a single chat turn in Ollama's /api/chat payload.
 type Message struct {
 	Role     string   `json:"role"`
 	Content  string   `json:"content"`
 	Thinking string   `json:"thinking,omitempty"`
 	Images   []string `json:"images,omitempty"`
+
+	ToolCalls []ToolCall `json:"tool_calls,omitempty"` // set by the model on assistant turns
+	ToolName  string     `json:"tool_name,omitempty"`  // set on "tool" turns that carry a result
+}
+
+// ToolCall is one native function call requested by the model.
+type ToolCall struct {
+	Function ToolCallFunction `json:"function"`
+}
+
+// ToolCallFunction names the function and carries its JSON object arguments.
+type ToolCallFunction struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// Tool advertises a callable function to the model.
+type Tool struct {
+	Type     string       `json:"type"` // always "function"
+	Function ToolFunction `json:"function"`
+}
+
+// ToolFunction describes a function and its JSON Schema parameters.
+type ToolFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
 }
 
 // Options contains strictly prefix-cache-safe Ollama generation options.
@@ -38,6 +69,7 @@ type Options struct {
 type ChatRequest struct {
 	Model     string          `json:"model"`
 	Messages  []Message       `json:"messages"`
+	Tools     []Tool          `json:"tools,omitempty"`
 	Stream    bool            `json:"stream"`
 	Think     *bool           `json:"think,omitempty"`
 	Format    json.RawMessage `json:"format,omitempty"`
@@ -58,6 +90,7 @@ type ChatChunk struct {
 	PromptEvalDuration int64   `json:"prompt_eval_duration,omitempty"`
 	EvalCount          int     `json:"eval_count,omitempty"`
 	EvalDuration       int64   `json:"eval_duration,omitempty"`
+	Error              string  `json:"error,omitempty"` // set when Ollama fails after streaming has started
 }
 
 // Client is a persistent-connection, zero-copy NDJSON client for native Ollama.
@@ -149,6 +182,9 @@ func (c *Client) ChatStream(ctx context.Context, reqBody ChatRequest, onChunk fu
 		if err := json.Unmarshal(line, &chunk); err != nil {
 			return fmt.Errorf("decode ollama ndjson chunk: %w", err)
 		}
+		if chunk.Error != "" {
+			return fmt.Errorf("ollama stream error: %s", chunk.Error)
+		}
 		if err := onChunk(chunk); err != nil {
 			return err
 		}
@@ -157,10 +193,83 @@ func (c *Client) ChatStream(ctx context.Context, reqBody ChatRequest, onChunk fu
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
+		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return fmt.Errorf("read ollama ndjson stream: %w", err)
 	}
-	return nil
+	return ErrIncompleteStream
+}
+
+// ContextLength reports the context size of a loaded model, or 0 when it is not loaded.
+// Callers size prompts to it because the gateway never overrides num_ctx per request.
+func (c *Client) ContextLength(ctx context.Context, model string) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/ps", nil)
+	if err != nil {
+		return 0, fmt.Errorf("build ollama ps request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("ollama ps: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("ollama ps status %d", resp.StatusCode)
+	}
+	var out struct {
+		Models []struct {
+			Name          string `json:"name"`
+			ContextLength int    `json:"context_length"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return 0, fmt.Errorf("decode ollama ps: %w", err)
+	}
+	for _, m := range out.Models {
+		if m.Name == model || m.Name == model+":latest" {
+			return m.ContextLength, nil
+		}
+	}
+	return 0, nil
+}
+
+// ModelInfo is one installed model from GET /api/tags. Capabilities are empty on older servers.
+type ModelInfo struct {
+	Name         string   `json:"name"`
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+// ListModels returns installed models that can drive chat. Image-only models (for example
+// x/flux2-klein) are left out because they cannot answer a chat request.
+func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/tags", nil)
+	if err != nil {
+		return nil, fmt.Errorf("build ollama tags request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ollama tags: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ollama tags status %d", resp.StatusCode)
+	}
+	var out struct {
+		Models []ModelInfo `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode ollama tags: %w", err)
+	}
+	chatModels := make([]ModelInfo, 0, len(out.Models))
+	for _, m := range out.Models {
+		if len(m.Capabilities) > 0 && !slices.Contains(m.Capabilities, "completion") {
+			continue
+		}
+		chatModels = append(chatModels, m)
+	}
+	return chatModels, nil
 }

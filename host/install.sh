@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077 # secrets must never be readable by others, even briefly
 
 # Generates local Docker secret files (256-bit random hex) if missing.
 mkdir -p secrets
@@ -14,6 +16,6 @@ for name in bridge_token mcp_token data_key pg_password redis_password; do
 done
 
 if [ ! -f ".env" ]; then
-  cp .env.example .env
-  echo "Created .env from .env.example — review WORKSPACE_ROOT before starting."
+  sed "s|^WORKSPACE_ROOT=.*|WORKSPACE_ROOT=$(pwd)|" .env.example > .env
+  echo "Created .env. Agents can access WORKSPACE_ROOT=$(pwd); change it to work on another project."
 fi

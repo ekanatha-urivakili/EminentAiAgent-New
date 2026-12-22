@@ -30,6 +30,7 @@ services:
       REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
       SMTP_HOST: "mailpit"
       SMTP_PORT: "1025"
+      PUBLIC_URL: "http://127.0.0.1:${GATEWAY_PORT:-5210}"
       FILES_DIR: "/data/files"
       TZ: "${TZ:-Europe/London}"
     secrets:
@@ -67,6 +68,8 @@ services:
 
   postgres:
     image: postgres:17-alpine
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: "eminentai"
       POSTGRES_USER: "eai_app"
@@ -108,10 +111,12 @@ services:
 
   redis:
     image: redis:7-alpine
+    security_opt:
+      - no-new-privileges:true
     command:
       - "sh"
       - "-c"
-      - "exec redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru --requirepass \"$(cat /run/secrets/redis_password)\""
+      - "umask 077; printf 'requirepass %s\\nmaxmemory 64mb\\nmaxmemory-policy allkeys-lru\\nsave \"\"\\n' \"$$(cat /run/secrets/redis_password)\" > /tmp/redis.conf; chown redis /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf"
     secrets:
       - redis_password
     networks:
@@ -119,7 +124,7 @@ services:
     mem_limit: 192m
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -127,9 +132,66 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.21.8
+    security_opt:
+      - no-new-privileges:true
     networks:
       - data
     mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
+  workspace-runner:
+    profiles:
+      - workspace
+    build:
+      context: .
+      dockerfile: cmd/workspace-runner/Dockerfile
+    environment:
+      RUNNER_SOCKET: "/run/eai-ipc/runner.sock"
+      WORKSPACE_ROOT: "/workspace"
+      GOMEMLIMIT: "384MiB"
+    network_mode: "none"
+    volumes:
+      - eai-ipc:/run/eai-ipc
+      - type: bind
+        source: "${WORKSPACE_ROOT:-.}"
+        target: "/workspace"
+        bind:
+          create_host_path: false # fail on a wrong WORKSPACE_ROOT instead of creating it
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    restart: unless-stopped
+    logging: *default-logging
+
+  mcp-runner:
+    profiles:
+      - mcp
+    build:
+      context: .
+      dockerfile: cmd/mcp-runner/Dockerfile
+    environment:
+      RUNNER_ADDR: ":8090"
+      GOMEMLIMIT: "256MiB"
+    secrets:
+      - mcp_token
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    pids_limit: 256
     restart: unless-stopped
     logging: *default-logging
 

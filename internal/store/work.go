@@ -45,13 +45,25 @@ func (d *DB) ClaimWork(ctx context.Context, leaseDuration time.Duration) (WorkIt
 	if leaseDuration <= 0 {
 		leaseDuration = 2 * time.Minute
 	}
+	// Items whose final attempt crashed or timed out are retired instead of being retried forever.
+	if _, err := d.Pool.Exec(ctx, `
+		UPDATE work_items
+		   SET status = 'dead', lease_expires_at = NULL, updated_at = now(),
+		       last_error = COALESCE(last_error, 'max attempts exhausted')
+		 WHERE attempts >= max_attempts
+		   AND (status = 'pending' OR (status = 'leased' AND lease_expires_at <= now()))
+	`); err != nil {
+		return WorkItem{}, fmt.Errorf("retire exhausted work: %w", err)
+	}
+
 	var item WorkItem
 	err := d.Pool.QueryRow(ctx, `
 		WITH candidate AS (
 			SELECT id
 			  FROM work_items
-			 WHERE (status = 'pending' AND next_attempt_at <= now())
-			    OR (status = 'leased' AND lease_expires_at <= now())
+			 WHERE attempts < max_attempts
+			   AND ((status = 'pending' AND next_attempt_at <= now())
+			     OR (status = 'leased' AND lease_expires_at <= now()))
 			 ORDER BY next_attempt_at ASC
 			 FOR UPDATE SKIP LOCKED
 			 LIMIT 1

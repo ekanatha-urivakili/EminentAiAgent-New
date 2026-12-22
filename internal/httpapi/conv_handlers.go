@@ -34,7 +34,11 @@ func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+		return
+	}
 	var req struct {
 		Title string `json:"title"`
 	}
@@ -85,6 +89,10 @@ func (s *Server) handleGetBranchMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	msgs, err := s.db.GetBranchPath(r.Context(), u.ID, branchID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "branch not found"})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load branch messages"})
 		return
@@ -120,6 +128,11 @@ func (s *Server) handleAppendBranchMessage(w http.ResponseWriter, r *http.Reques
 	if req.Role == "" {
 		req.Role = "user"
 	}
+	// "tool" and "summary" turns are trusted context, so only the server may create them.
+	if req.Role != "user" && req.Role != "assistant" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "role must be user or assistant"})
+		return
+	}
 	if _, err := guardrails.CheckInput(req.Content); err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
 		return
@@ -146,6 +159,11 @@ func (s *Server) handleForkBranch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
+	branchID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid branch id"})
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
@@ -164,7 +182,7 @@ func (s *Server) handleForkBranch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid message_id"})
 		return
 	}
-	br, err := s.db.ForkBranch(r.Context(), u.ID, msgID, req.Name)
+	br, err := s.db.ForkBranch(r.Context(), u.ID, branchID, msgID, req.Name)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "source message not found"})
 		return

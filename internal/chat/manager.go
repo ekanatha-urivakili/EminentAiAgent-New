@@ -3,7 +3,9 @@ package chat
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -32,8 +34,15 @@ type Streamer interface {
 	ChatStream(ctx context.Context, req ollama.ChatRequest, onChunk func(ollama.ChatChunk) error) error
 }
 
+// ErrIdempotencyMismatch is returned when a key is reused with a different request body.
+var ErrIdempotencyMismatch = errors.New("idempotency key was already used with a different request")
+
+// defaultRetention keeps finished generations replayable for reconnecting clients before eviction.
+const defaultRetention = 10 * time.Minute
+
 // StartRequest defines the input to start a streamed generation.
 type StartRequest struct {
+	OwnerID            string
 	Model              string
 	Messages           []ollama.Message
 	ManualIntent       routing.Intent
@@ -57,6 +66,10 @@ type Snapshot struct {
 type Generation struct {
 	ID   string
 	Ring *ReplayRing
+
+	ownerID     string
+	decision    routing.Decision
+	fingerprint [sha256.Size]byte
 
 	mu       sync.RWMutex
 	status   Status
@@ -93,6 +106,7 @@ type Manager struct {
 	admission   *admission.Controller
 	maxDuration time.Duration
 	ringCap     int
+	retention   time.Duration
 
 	mu   sync.RWMutex
 	gens map[string]*Generation
@@ -109,13 +123,15 @@ func NewManager(streamer Streamer, ctrl *admission.Controller, maxDuration time.
 		admission:   ctrl,
 		maxDuration: maxDuration,
 		ringCap:     ringCap,
+		retention:   defaultRetention,
 		gens:        make(map[string]*Generation),
 		idem:        make(map[string]string),
 	}
 }
 
 // Start creates (or returns an existing idempotent) generation and launches its owner goroutine.
-func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision) {
+// Idempotency keys are scoped to the owner and bound to the request contents.
+func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision, error) {
 	lastUserText := ""
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if req.Messages[i].Role == "user" {
@@ -125,52 +141,85 @@ func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision) {
 	}
 	decision := routing.Route(lastUserText, req.ManualIntent, req.HasImageAttachment)
 
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return nil, decision, err
+	}
+	fingerprint := sha256.Sum256(raw)
+	idemKey := ""
 	if req.IdempotencyKey != "" {
-		m.mu.RLock()
-		if existingID, ok := m.idem[req.IdempotencyKey]; ok {
-			if existing, ok := m.gens[existingID]; ok {
-				m.mu.RUnlock()
-				return existing, decision
-			}
+		idemKey = req.OwnerID + "\x00" + req.IdempotencyKey
+	}
+
+	// Lookup and insert share one critical section, so concurrent retries cannot both start work.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if existing, ok := m.gens[m.idem[idemKey]]; ok && idemKey != "" {
+		if existing.fingerprint != fingerprint {
+			return nil, decision, ErrIdempotencyMismatch
 		}
-		m.mu.RUnlock()
+		return existing, existing.decision, nil
 	}
 
 	id := newID()
 	workerCtx, cancel := context.WithTimeout(context.Background(), m.maxDuration)
 	gen := &Generation{
-		ID:     id,
-		Ring:   NewReplayRing(m.ringCap),
-		status: StatusQueued,
-		cancel: cancel,
-		doneCh: make(chan struct{}),
+		ID:          id,
+		Ring:        NewReplayRing(m.ringCap),
+		ownerID:     req.OwnerID,
+		decision:    decision,
+		fingerprint: fingerprint,
+		status:      StatusQueued,
+		cancel:      cancel,
+		doneCh:      make(chan struct{}),
 	}
-
-	m.mu.Lock()
 	m.gens[id] = gen
-	if req.IdempotencyKey != "" {
-		m.idem[req.IdempotencyKey] = id
+	if idemKey != "" {
+		m.idem[idemKey] = id
 	}
-	m.mu.Unlock()
 
 	gen.Ring.Publish(id, "queued", map[string]any{"status": StatusQueued})
 	gen.Ring.Publish(id, "route", decision)
 
-	go m.run(workerCtx, gen, req, decision)
-	return gen, decision
+	go func() {
+		m.run(workerCtx, gen, req, decision)
+		time.AfterFunc(m.retention, func() { m.evict(id, idemKey) })
+	}()
+	return gen, decision, nil
 }
 
-// Get retrieves a generation by ID.
-func (m *Manager) Get(id string) (*Generation, bool) {
+func (m *Manager) evict(id, idemKey string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.gens, id)
+	if idemKey != "" && m.idem[idemKey] == id {
+		delete(m.idem, idemKey)
+	}
+}
+
+// Shutdown cancels every active generation so SSE subscribers drain promptly.
+func (m *Manager) Shutdown() {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, g := range m.gens {
+		g.cancel()
+	}
+}
+
+// Get retrieves a generation by ID. Generations owned by someone else are reported as missing.
+func (m *Manager) Get(ownerID, id string) (*Generation, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	g, ok := m.gens[id]
-	return g, ok
+	if !ok || g.ownerID != ownerID {
+		return nil, false
+	}
+	return g, true
 }
 
 // Cancel idempotently requests cancellation of an active generation.
-func (m *Manager) Cancel(id string) (Snapshot, bool) {
-	g, ok := m.Get(id)
+func (m *Manager) Cancel(ownerID, id string) (Snapshot, bool) {
+	g, ok := m.Get(ownerID, id)
 	if !ok {
 		return Snapshot{}, false
 	}
@@ -225,18 +274,10 @@ func (m *Manager) run(ctx context.Context, g *Generation, req StartRequest, deci
 
 	err = m.streamer.ChatStream(ctx, chatReq, func(chunk ollama.ChatChunk) error {
 		if chunk.Message.Thinking != "" {
-			ev, _ := g.Ring.Publish(g.ID, "thinking", map[string]string{"delta": chunk.Message.Thinking})
-			g.mu.Lock()
-			g.thinking.WriteString(chunk.Message.Thinking)
-			g.lastSeq = ev.Seq
-			g.mu.Unlock()
+			g.appendDelta("thinking", &g.thinking, chunk.Message.Thinking)
 		}
 		if chunk.Message.Content != "" {
-			ev, _ := g.Ring.Publish(g.ID, "token", map[string]string{"delta": chunk.Message.Content})
-			g.mu.Lock()
-			g.content.WriteString(chunk.Message.Content)
-			g.lastSeq = ev.Seq
-			g.mu.Unlock()
+			g.appendDelta("token", &g.content, chunk.Message.Content)
 		}
 		if chunk.Done {
 			g.mu.Lock()
@@ -257,6 +298,16 @@ func (m *Manager) run(ctx context.Context, g *Generation, req StartRequest, deci
 	if err != nil {
 		m.finish(g, err)
 	}
+}
+
+// appendDelta publishes a delta and records it in the snapshot as one step. Otherwise a snapshot
+// could miss text that its checkpoint sequence claims to include.
+func (g *Generation) appendDelta(eventType string, dst *strings.Builder, delta string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ev, _ := g.Ring.Publish(g.ID, eventType, map[string]string{"delta": delta})
+	dst.WriteString(delta)
+	g.lastSeq = ev.Seq
 }
 
 func (m *Manager) finish(g *Generation, err error) {

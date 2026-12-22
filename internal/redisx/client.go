@@ -18,6 +18,8 @@ type Client struct {
 	fallback map[string]*bucket
 }
 
+const maxFallbackKeys = 4096
+
 type bucket struct {
 	count     int
 	expiresAt time.Time
@@ -58,17 +60,23 @@ func (c *Client) Health(ctx context.Context) error {
 }
 
 // AllowRate enforces a fixed-window rate limit using Redis when healthy,
-// falling back transparently to a stricter in-process limiter when Redis is unavailable.
+// falling back transparently to a bounded in-process limiter when Redis is unavailable.
 func (c *Client) AllowRate(ctx context.Context, key string, limit int, window time.Duration) bool {
+	if c == nil {
+		return true
+	}
 	if c.rdb != nil {
 		rctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		defer cancel()
-		n, err := c.rdb.Incr(rctx, "rl:"+key).Result()
+		// SETNX carries the TTL, so the counter can never be left behind without an expiry.
+		var n *redis.IntCmd
+		_, err := c.rdb.TxPipelined(rctx, func(p redis.Pipeliner) error {
+			p.SetNX(rctx, "rl:"+key, 0, window)
+			n = p.Incr(rctx, "rl:"+key)
+			return nil
+		})
 		if err == nil {
-			if n == 1 {
-				_ = c.rdb.Expire(rctx, "rl:"+key, window).Err()
-			}
-			return n <= int64(limit)
+			return n.Val() <= int64(limit)
 		}
 	}
 	return c.allowFallback(key, limit, window)
@@ -80,11 +88,14 @@ func (c *Client) allowFallback(key string, limit int, window time.Duration) bool
 	defer c.mu.Unlock()
 
 	// Bound map size to prevent memory growth under high-cardinality fallback keys.
-	if len(c.fallback) > 4096 {
+	if len(c.fallback) >= maxFallbackKeys {
 		for k, b := range c.fallback {
 			if now.After(b.expiresAt) {
 				delete(c.fallback, k)
 			}
+		}
+		if _, known := c.fallback[key]; !known && len(c.fallback) >= maxFallbackKeys {
+			return false // saturated with live keys: fail closed rather than grow
 		}
 	}
 

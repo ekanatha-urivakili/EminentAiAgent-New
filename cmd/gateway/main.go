@@ -10,14 +10,22 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/agent"
+	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
 	"github.com/eminentai/eminentai-local/internal/httpapi"
+	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/mail"
 	"github.com/eminentai/eminentai-local/internal/ollama"
+	"github.com/eminentai/eminentai-local/internal/redact"
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/store"
+	"github.com/eminentai/eminentai-local/internal/webtools"
+	"github.com/eminentai/eminentai-local/internal/workspace"
 )
 
 func main() {
@@ -26,7 +34,8 @@ func main() {
 		return
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := slog.New(redact.NewLogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	slog.SetDefault(logger)
 	cfg := config.Load()
 
 	var db *store.DB
@@ -45,6 +54,9 @@ func main() {
 			logger.Error("postgres_migrate_failed", "error", err)
 			os.Exit(1)
 		}
+		if err := db.PurgeExpiredAuth(openCtx); err != nil {
+			logger.Warn("auth_purge_failed", "error", err)
+		}
 		cancel()
 		defer db.Close()
 		logger.Info("postgres_ready_and_migrated")
@@ -58,6 +70,15 @@ func main() {
 	ctrl := admission.NewController(cfg.MaxQueueDepth)
 	mgr := chat.NewManager(ollamaClient, ctrl, cfg.MaxStreamDuration, cfg.RingMaxEvents)
 	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, ollamaClient).WithPersistence(db, rdb, mailer)
+	if cfg.ImageBackendURL != "" {
+		handler.WithImages(image.NewSDServerAdapter(cfg.ImageBackendURL, ctrl))
+	}
+
+	var runs *agents.Manager
+	if cfg.WorkspaceSocket != "" {
+		runs = agents.NewManager(ollamaClient, cfg.DefaultModel, ctrl, workspace.NewClient(cfg.WorkspaceSocket), webtools.Fetch, auditStep(db, logger))
+		handler.WithAgents(runs)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -65,6 +86,14 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
+
+	// Ending active work closes the SSE streams. Otherwise Shutdown would wait on them until it times out.
+	srv.RegisterOnShutdown(func() {
+		mgr.Shutdown()
+		if runs != nil {
+			runs.Shutdown()
+		}
+	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -84,6 +113,27 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("gateway_shutdown_error", "error", err)
 		os.Exit(1)
+	}
+}
+
+// auditStep records every agent tool decision in the append-only audit log.
+func auditStep(db *store.DB, logger *slog.Logger) agents.StepObserver {
+	if db == nil {
+		return nil
+	}
+	return func(ownerID, agentID string, st agent.StepRecord, tainted bool) {
+		ev := store.AuditEvent{
+			ActorType: "agent", Action: "agent.tool." + st.Tool, ResourceType: "agent_step", ResourceID: st.ID,
+			PromptVersion: agentID, PolicyDecision: st.Decision, Tainted: tainted, OutcomeSummary: st.Result,
+		}
+		if uid, err := uuid.Parse(ownerID); err == nil {
+			ev.UserID = &uid
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := db.RecordAuditEvent(ctx, ev); err != nil {
+			logger.Error("audit_event_failed", "action", ev.Action, "error", err)
+		}
 	}
 }
 

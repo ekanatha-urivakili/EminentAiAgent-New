@@ -1,0 +1,35 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"slices"
+
+	"github.com/eminentai/eminentai-local/internal/ollama"
+)
+
+// modelLister is implemented by the Ollama client. Health checks alone do not need it.
+type modelLister interface {
+	ListModels(ctx context.Context) ([]ollama.ModelInfo, error)
+}
+
+// handleListModels returns the chat models installed in Ollama, with the configured default
+// first so the UI can pre-select it.
+func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOwner(w, r); !ok {
+		return
+	}
+	names := []string{s.cfg.DefaultModel}
+	if lister, ok := s.ollama.(modelLister); ok {
+		models, err := lister.ListModels(r.Context())
+		if err != nil {
+			s.logger.Warn("list_models_failed", "error", err)
+		}
+		for _, m := range models {
+			if !slices.Contains(names, m.Name) {
+				names = append(names, m.Name)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"default": s.cfg.DefaultModel, "models": names})
+}

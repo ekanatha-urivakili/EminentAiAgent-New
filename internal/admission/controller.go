@@ -30,9 +30,9 @@ type waiter struct {
 
 // Lease represents exclusive ownership of the single GPU-heavy inference lane.
 type Lease struct {
-	ctrl     *Controller
-	once     sync.Once
-	acquired time.Time
+	ctrl   *Controller
+	once   sync.Once
+	waited time.Duration
 }
 
 // Release returns the GPU lane to the next highest-priority waiter.
@@ -44,7 +44,7 @@ func (l *Lease) Release() {
 
 // WaitDuration returns how long this lease waited in the queue before acquisition.
 func (l *Lease) WaitDuration() time.Duration {
-	return time.Since(l.acquired)
+	return l.waited
 }
 
 // Controller serializes GPU-heavy operations through a single bounded priority lane.
@@ -71,7 +71,7 @@ func (c *Controller) Acquire(ctx context.Context, priority Priority) (*Lease, er
 	if !c.busy {
 		c.busy = true
 		c.mu.Unlock()
-		return &Lease{ctrl: c, acquired: time.Now()}, nil
+		return &Lease{ctrl: c}, nil
 	}
 	if len(c.waiters) >= c.maxQueue {
 		c.mu.Unlock()
@@ -88,7 +88,7 @@ func (c *Controller) Acquire(ctx context.Context, priority Priority) (*Lease, er
 
 	select {
 	case <-w.grant:
-		return &Lease{ctrl: c, acquired: time.Now()}, nil
+		return &Lease{ctrl: c, waited: time.Since(w.enqueuedAt)}, nil
 	case <-ctx.Done():
 		c.mu.Lock()
 		// Remove waiter if still queued; if already granted, release the lane immediately.

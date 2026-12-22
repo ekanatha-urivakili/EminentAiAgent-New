@@ -1,7 +1,9 @@
 package config
 
 import (
-	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -24,7 +26,12 @@ type Config struct {
 	MaxStreamDuration time.Duration
 	HeartbeatInterval time.Duration
 	RingMaxEvents     int
+	PublicURL         string // browser-facing base URL, used in reset links
+	WorkspaceSocket   string
 	AllowedOrigins    []string
+	// ImageBackendURL points at a native image server (stable-diffusion.cpp sd-server).
+	// Empty disables /generate-image.
+	ImageBackendURL string
 }
 
 // Load reads configuration from environment variables and file-backed Docker secrets.
@@ -36,7 +43,28 @@ func Load() Config {
 		pgDB := envOr("POSTGRES_DB", "eminentai")
 		pgUser := envOr("POSTGRES_USER", "eai_app")
 		pgPass := secretOrEnv("POSTGRES_PASSWORD_FILE", "POSTGRES_PASSWORD")
-		pgDSN = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", pgUser, pgPass, pgHost, pgPort, pgDB)
+		// Build through url.URL so special characters in the password cannot corrupt the DSN.
+		pgDSN = (&url.URL{
+			Scheme:   "postgres",
+			User:     url.UserPassword(pgUser, pgPass),
+			Host:     net.JoinHostPort(pgHost, pgPort),
+			Path:     pgDB,
+			RawQuery: "sslmode=disable",
+		}).String()
+	}
+
+	publicURL := strings.TrimRight(envOr("PUBLIC_URL", "http://127.0.0.1:5210"), "/")
+	origins := []string{
+		publicURL,
+		"http://127.0.0.1:5210",
+		"http://localhost:5210",
+		"http://127.0.0.1:5310",
+		"http://localhost:5310",
+		"http://127.0.0.1:8080",
+		"http://localhost:8080",
+	}
+	if u, err := url.Parse(publicURL); err == nil && u.Port() != "" {
+		origins = append(origins, "http://localhost:"+u.Port())
 	}
 
 	return Config{
@@ -55,14 +83,10 @@ func Load() Config {
 		MaxStreamDuration: 10 * time.Minute,
 		HeartbeatInterval: 15 * time.Second,
 		RingMaxEvents:     2048,
-		AllowedOrigins: []string{
-			"http://127.0.0.1:5210",
-			"http://localhost:5210",
-			"http://127.0.0.1:5310",
-			"http://localhost:5310",
-			"http://127.0.0.1:8080",
-			"http://localhost:8080",
-		},
+		PublicURL:         publicURL,
+		WorkspaceSocket:   strings.TrimSpace(os.Getenv("WORKSPACE_RUNNER_SOCK")),
+		AllowedOrigins:    origins,
+		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
 	}
 }
 
@@ -75,9 +99,11 @@ func envOr(key, fallback string) string {
 
 func secretOrEnv(fileEnvKey, directEnvKey string) string {
 	if path := strings.TrimSpace(os.Getenv(fileEnvKey)); path != "" {
-		if b, err := os.ReadFile(path); err == nil {
+		b, err := os.ReadFile(path)
+		if err == nil {
 			return strings.TrimSpace(string(b))
 		}
+		slog.Warn("secret_file_unreadable", "env", fileEnvKey, "error", err)
 	}
 	return strings.TrimSpace(os.Getenv(directEnvKey))
 }

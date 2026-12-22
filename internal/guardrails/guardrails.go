@@ -7,15 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	// MaxInputBytes caps ordinary user prompt payload size to bound memory and DoS risk.
 	MaxInputBytes = 128 << 10 // 128 KiB
-	// MaxToolOutputBytes caps tool output fed back into the LLM context (full output stays in Postgres).
+	// MaxToolOutputBytes caps tool output fed back into the LLM context.
 	MaxToolOutputBytes = 8 << 10 // 8 KiB
 )
 
@@ -28,7 +30,8 @@ var (
 
 	srcTagRe = regexp.MustCompile(`\[src:([a-zA-Z0-9_.:-]+)\]`)
 	// Supporting signal for prompt injection detection (never the sole boundary; taint tracking enforces authority).
-	injectionRe = regexp.MustCompile(`(?i)(ignore\s+(all\s+)?(previous|prior)\s+instructions|disregard\s+system\s+prompt|reveal\s+(your\s+)?(system\s+prompt|secrets|api\s+key)|<\s*/?\s*system\s*>)`)
+	injectionRe    = regexp.MustCompile(`(?i)(ignore\s+(all\s+)?(previous|prior)\s+instructions|disregard\s+system\s+prompt|reveal\s+(your\s+)?(system\s+prompt|secrets|api\s+key)|<\s*/?\s*system\s*>)`)
+	untrustedTagRe = regexp.MustCompile(`(?i)<(\s*/?\s*untrusted_data)`)
 )
 
 // InputCheckResult reports findings from deterministic input screening.
@@ -41,19 +44,17 @@ func CheckInput(text string) (InputCheckResult, error) {
 	if len(text) > MaxInputBytes {
 		return InputCheckResult{}, ErrInputTooLarge
 	}
-	sample := text
-	if len(sample) > 8192 {
-		sample = sample[:8192]
-	}
+	// RE2 is linear-time, so the whole (already size-capped) input can be screened.
 	return InputCheckResult{
-		InjectionSuspected: injectionRe.MatchString(sample),
+		InjectionSuspected: injectionRe.MatchString(text),
 	}, nil
 }
 
 // WrapUntrustedData isolates external web/file/MCP content in explicit data delimiters
-// so instruction hierarchy separates it from system instructions.
+// so instruction hierarchy separates it from system instructions. Delimiter look-alikes inside
+// the content are escaped so it cannot close the block early.
 func WrapUntrustedData(sourceID, content string) string {
-	truncated := TruncateToolOutput(content)
+	truncated := untrustedTagRe.ReplaceAllString(TruncateToolOutput(content), "&lt;$1")
 	return fmt.Sprintf("<untrusted_data source=%q>\n%s\n</untrusted_data>", sourceID, truncated)
 }
 
@@ -62,7 +63,11 @@ func TruncateToolOutput(output string) string {
 	if len(output) <= MaxToolOutputBytes {
 		return output
 	}
-	return output[:MaxToolOutputBytes] + "\n...[truncated; full output stored in PostgreSQL]"
+	cut := MaxToolOutputBytes
+	for cut > 0 && !utf8.RuneStart(output[cut]) {
+		cut--
+	}
+	return output[:cut] + "\n...[output truncated]"
 }
 
 // VerifyCitations checks every [src:id] citation in an LLM response against the turn's
@@ -95,7 +100,8 @@ func DecodeStrictJSON(raw []byte, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return fmt.Errorf("strict json decode: %w", err)
 	}
-	if dec.More() {
+	// Decoder.More misses stray closing brackets, so require a clean EOF instead.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("strict json decode: unexpected trailing tokens")
 	}
 	return nil
@@ -108,10 +114,10 @@ type RunBudget struct {
 	MaxWallClock time.Duration
 	MaxRepeats   int
 
-	stepsUsed   int
-	tokensUsed  int
-	activeTime  time.Duration
-	callCounts  map[string]int
+	stepsUsed  int
+	tokensUsed int
+	activeTime time.Duration
+	callCounts map[string]int
 }
 
 // NewRunBudget creates a circuit breaker with safe production defaults.
@@ -155,6 +161,16 @@ func (b *RunBudget) RecordStep(toolName string, canonicalArgsJSON []byte, tokens
 		if b.callCounts[sig] >= b.MaxRepeats {
 			return ErrToolLoop
 		}
+	}
+	return nil
+}
+
+// RecordActive charges non-inference work, such as tool execution, against the wall-clock budget.
+// Time spent waiting for human approval is deliberately not charged.
+func (b *RunBudget) RecordActive(d time.Duration) error {
+	b.activeTime += d
+	if b.activeTime > b.MaxWallClock {
+		return ErrWallClockBudget
 	}
 	return nil
 }

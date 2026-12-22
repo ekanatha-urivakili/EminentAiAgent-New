@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -20,6 +21,28 @@ const (
 	saltLen             = 16
 )
 
+// hashSlots bounds concurrent Argon2 work. Each hash needs 64 MiB, so unbounded parallel logins
+// would exhaust the gateway container's 256 MiB limit.
+var hashSlots = make(chan struct{}, 2)
+
+func deriveKey(password string, salt []byte, iter, mem uint32, par uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2.IDKey([]byte(password), salt, iter, mem, par, keyLen)
+}
+
+var dummyHash = sync.OnceValue(func() string {
+	h, err := HashPassword("timing-equalizer-placeholder")
+	if err != nil {
+		return ""
+	}
+	return h
+})
+
+// VerifyDummy spends the same time as a real verification, so login latency does not reveal
+// whether an account exists.
+func VerifyDummy(password string) { VerifyPassword(password, dummyHash()) }
+
 // HashPassword encodes a password using Argon2id in PHC string format.
 func HashPassword(password string) (string, error) {
 	if len(password) < 8 {
@@ -29,7 +52,7 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	hash := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	hash := deriveKey(password, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -56,7 +79,7 @@ func VerifyPassword(password, encoded string) bool {
 	if err != nil {
 		return false
 	}
-	actual := argon2.IDKey([]byte(password), salt, iter, mem, par, uint32(len(expected)))
+	actual := deriveKey(password, salt, iter, mem, par, uint32(len(expected)))
 	return subtle.ConstantTimeCompare(actual, expected) == 1
 }
 

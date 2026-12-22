@@ -90,7 +90,7 @@ func (r *ReplayRing) Subscribe(lastSeq int64) ([]Event, bool, <-chan Event, func
 	gap := false
 	if len(r.events) > 0 {
 		earliest := r.events[0].Seq
-		if lastSeq > 0 && lastSeq < earliest-1 {
+		if lastSeq < earliest-1 {
 			gap = true
 		}
 		for _, ev := range r.events {
