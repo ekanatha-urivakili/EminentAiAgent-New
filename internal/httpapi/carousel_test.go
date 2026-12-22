@@ -1,10 +1,32 @@
 package httpapi
 
 import (
+	"bytes"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/config"
 )
+
+func TestCarouselIsRoutedAndLinkedFromSettings(t *testing.T) {
+	s := NewServer(config.Load(), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, admission.NewController(4), stubHealth{})
+	r := httptest.NewRequest(http.MethodGet, "http://localhost/carousel", nil)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), carouselHTML) || w.Header().Get("Content-Security-Policy") != carouselCSP {
+		t.Fatalf("GET /carousel got %d", w.Code)
+	}
+
+	_, nav, _ := bytes.Cut(indexHTML, []byte(`id="setNav"`))
+	nav, _, _ = bytes.Cut(nav, []byte("</nav>"))
+	if !bytes.Contains(nav, []byte(`href="/carousel"`)) {
+		t.Error("the settings navigation has no link to Carousel Studio")
+	}
+}
 
 func TestCarouselPageUsesItsOwnScriptHash(t *testing.T) {
 	w := httptest.NewRecorder()

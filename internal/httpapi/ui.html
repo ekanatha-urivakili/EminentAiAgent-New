@@ -504,7 +504,7 @@
     .set-group-lbl { font-size: 12px; color: var(--muted); font-weight: 550; padding: 14px 10px 5px; }
     .set-nav-btn {
       width: 100%; min-height: 36px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
-      display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: .9rem; color: var(--text); text-align: left;
+      display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: .9rem; color: var(--text); text-align: left; text-decoration: none;
     }
     .set-nav-btn:hover { background: var(--hover); }
     .set-nav-btn[aria-selected="true"] { background: var(--active); font-weight: 550; }
@@ -1246,6 +1246,11 @@
         <button class="set-nav-btn" type="button" role="tab" data-tab="plugins" data-keywords="plugins connectors mcp integrations tools" aria-selected="false">
           <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-plugin"/></svg><span>Plugins</span>
         </button>
+
+        <div class="set-group-lbl" data-set-group="create">Create</div>
+        <a class="set-nav-btn" id="setCarouselLink" href="/carousel" target="_blank" rel="noopener" data-keywords="instagram carousel studio slides social posts png">
+          <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-image"/></svg><span>Carousel Studio<span class="sr-only"> (opens in a new tab)</span></span><span class="ext" aria-hidden="true">↗</span>
+        </a>
       </nav>
     </aside>
 
@@ -4302,7 +4307,7 @@
     document.querySelectorAll('#setNav [data-tab]').forEach((b) => b.addEventListener('click', () => showSettingsTab(b.dataset.tab)));
     $('setSearchInput').addEventListener('input', (e) => {
       const q = e.target.value.trim().toLowerCase();
-      document.querySelectorAll('#setNav [data-tab]').forEach((b) => {
+      document.querySelectorAll('#setNav .set-nav-btn').forEach((b) => {
         const hay = (b.textContent + ' ' + (b.dataset.keywords || '')).toLowerCase();
         b.hidden = !!q && !hay.includes(q);
       });
