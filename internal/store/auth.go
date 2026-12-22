@@ -137,6 +137,42 @@ func (d *DB) RevokeSession(ctx context.Context, tokenHash []byte) error {
 	return nil
 }
 
+// RevokeOtherSessions signs the user out everywhere except the session identified by keep.
+func (d *DB) RevokeOtherSessions(ctx context.Context, userID uuid.UUID, keep []byte) (int64, error) {
+	tag, err := d.Pool.Exec(ctx, `
+		UPDATE sessions SET revoked_at = now()
+		 WHERE user_id = $1 AND token_hash <> $2 AND revoked_at IS NULL AND expires_at > now()
+	`, userID, keep)
+	if err != nil {
+		return 0, fmt.Errorf("revoke other sessions: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ChangePassword replaces the password, and revokes every other session and outstanding reset link in
+// the same transaction. It returns ErrNotFound if oldHash is no longer the current password hash.
+func (d *DB) ChangePassword(ctx context.Context, userID uuid.UUID, oldHash, newHash string, keep []byte) error {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin change password: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2`, userID, oldHash, newHash)
+	if err != nil {
+		return fmt.Errorf("change password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND token_hash <> $2 AND revoked_at IS NULL`, userID, keep); err != nil {
+		return fmt.Errorf("revoke other sessions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("revoke reset links: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
 // PurgeExpiredAuth deletes sessions and reset tokens that can no longer be used.
 func (d *DB) PurgeExpiredAuth(ctx context.Context) error {
 	if _, err := d.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() OR revoked_at < now()`); err != nil {

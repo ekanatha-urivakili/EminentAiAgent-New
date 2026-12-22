@@ -55,12 +55,9 @@ func (d *DB) PutSettings(ctx context.Context, userID uuid.UUID, values map[strin
 
 // GetConversation returns one owner-scoped conversation.
 func (d *DB) GetConversation(ctx context.Context, userID, convID uuid.UUID) (Conversation, error) {
-	var c Conversation
-	err := d.Pool.QueryRow(ctx, `
-		SELECT id, user_id, title, archived, active_branch_id, created_at, updated_at
-		  FROM conversations
-		 WHERE id = $1 AND user_id = $2
-	`, convID, userID).Scan(&c.ID, &c.UserID, &c.Title, &c.Archived, &c.ActiveBranchID, &c.CreatedAt, &c.UpdatedAt)
+	c, err := scanConversation(d.Pool.QueryRow(ctx, `
+		SELECT `+conversationColumns+` FROM conversations c WHERE c.id = $1 AND c.user_id = $2
+	`, convID, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Conversation{}, ErrNotFound
 	}
@@ -74,25 +71,31 @@ func (d *DB) GetConversation(ctx context.Context, userID, convID uuid.UUID) (Con
 type ConversationPatch struct {
 	Title          *string
 	Archived       *bool
+	Pinned         *bool
 	ActiveBranchID *uuid.UUID // must be a branch of the same conversation
+	ProjectID      *uuid.UUID // move conversation into a user-owned project
+	ClearProject   bool       // remove conversation from any project
 }
 
-// UpdateConversation renames, archives or switches the active branch. Renames do not change
-// updated_at, so the sidebar keeps its activity order.
+// UpdateConversation renames, archives, pins, moves to a project, or switches the active branch.
+// Renames do not change updated_at, so the sidebar keeps its activity order.
 func (d *DB) UpdateConversation(ctx context.Context, userID, convID uuid.UUID, p ConversationPatch) (Conversation, error) {
-	var c Conversation
-	err := d.Pool.QueryRow(ctx, `
+	c, err := scanConversation(d.Pool.QueryRow(ctx, `
 		UPDATE conversations c SET
 		       title            = COALESCE($3, c.title),
 		       archived         = COALESCE($4, c.archived),
-		       active_branch_id = COALESCE($5::uuid, c.active_branch_id)
+		       active_branch_id = COALESCE($5::uuid, c.active_branch_id),
+		       pinned_at        = CASE WHEN $6::boolean IS NULL THEN c.pinned_at
+		                               WHEN $6 THEN COALESCE(c.pinned_at, now()) END,
+		       project_id       = CASE WHEN $8::boolean THEN NULL
+		                               WHEN $7::uuid IS NOT NULL THEN $7::uuid
+		                               ELSE c.project_id END
 		 WHERE c.id = $1 AND c.user_id = $2
 		   AND ($5::uuid IS NULL OR EXISTS (
 		         SELECT 1 FROM branches b WHERE b.id = $5::uuid AND b.conversation_id = c.id))
-		RETURNING c.id, c.user_id, c.title, c.archived, c.active_branch_id, c.created_at, c.updated_at
-	`, convID, userID, p.Title, p.Archived, p.ActiveBranchID).Scan(
-		&c.ID, &c.UserID, &c.Title, &c.Archived, &c.ActiveBranchID, &c.CreatedAt, &c.UpdatedAt,
-	)
+		   AND ($7::uuid IS NULL OR EXISTS (
+		         SELECT 1 FROM projects pr WHERE pr.id = $7::uuid AND pr.user_id = $2))
+		RETURNING `+conversationColumns, convID, userID, p.Title, p.Archived, p.ActiveBranchID, p.Pinned, p.ProjectID, p.ClearProject))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Conversation{}, ErrNotFound
 	}

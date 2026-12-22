@@ -22,10 +22,12 @@ import (
 	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/mail"
 	"github.com/eminentai/eminentai-local/internal/ollama"
+	"github.com/eminentai/eminentai-local/internal/prompt"
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/routing"
 	"github.com/eminentai/eminentai-local/internal/store"
@@ -46,9 +48,10 @@ func inlineScriptHash(page []byte) string {
 }
 
 const (
-	maxImageBytes   = 8 << 20          // base64 image payload allowed per generation request
-	bodyReadTimeout = 30 * time.Second // slow-body protection for mutating requests
-	sseWriteTimeout = 15 * time.Second // drops SSE subscribers that stop reading
+	maxImageBytes    = 8 << 20                                    // base64 image payload allowed per generation request
+	maxStatelessBody = maxImageBytes + 2*guardrails.MaxInputBytes // also holds the documents of the chat
+	bodyReadTimeout  = 30 * time.Second                           // slow-body protection for mutating requests
+	sseWriteTimeout  = 15 * time.Second                           // drops SSE subscribers that stop reading
 )
 
 // HealthChecker abstracts dependency readiness checks.
@@ -68,6 +71,8 @@ type Server struct {
 	mailer  *mail.Client
 	agents  *agents.Manager
 	images  image.Engine
+	docs    DocumentReader
+	docLane chan struct{} // bounds memory held by large uploads
 	mux     *http.ServeMux
 	origins map[string]struct{}
 	hosts   map[string]struct{}
@@ -84,6 +89,17 @@ func (s *Server) WithPersistence(db *store.DB, rdb *redisx.Client, mailer *mail.
 // WithImages enables the /generate-image route with the given image engine.
 func (s *Server) WithImages(e image.Engine) *Server {
 	s.images = e
+	return s
+}
+
+// DocumentReader turns a PDF or Word file into text.
+type DocumentReader interface {
+	Extract(ctx context.Context, raw []byte) (docs.Result, error)
+}
+
+// WithDocuments enables PDF and Word attachments.
+func (s *Server) WithDocuments(d DocumentReader) *Server {
+	s.docs = d
 	return s
 }
 
@@ -110,6 +126,7 @@ func NewServer(cfg config.Config, logger *slog.Logger, mgr *chat.Manager, ctrl *
 		ctrl:    ctrl,
 		ollama:  ollamaHealth,
 		mux:     http.NewServeMux(),
+		docLane: make(chan struct{}, 2),
 		origins: origins,
 		hosts:   hosts,
 	}
@@ -161,11 +178,15 @@ func (s *Server) originAllowed(origin, host string) bool {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /{$}", s.handleUI)
+	s.mux.HandleFunc("GET /c/{id}", s.handleUI) // deep link to a chat; the page reads the id itself
 	s.mux.HandleFunc("GET /livez", s.handleLivez)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("GET /api/health", s.handleReadyz)
 
 	s.mux.HandleFunc("POST /api/chat/generations", s.handleStartGeneration)
+	s.mux.HandleFunc("POST /api/branches/{id}/generations", s.handleStartTurn)
+	s.mux.HandleFunc("POST /api/messages/{id}/regenerate", s.handleRegenerate)
+	s.mux.HandleFunc("POST /api/branches/{id}/select", s.handleSelectAlternative)
 	s.mux.HandleFunc("GET /api/generations/{id}/events", s.handleGenerationEvents)
 	s.mux.HandleFunc("GET /api/generations/{id}/snapshot", s.handleGenerationSnapshot)
 	s.mux.HandleFunc("POST /api/generations/{id}/cancel", s.handleGenerationCancel)
@@ -175,6 +196,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
 	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
 	s.mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("POST /api/auth/change-password", s.handleAuthChangePassword)
+	s.mux.HandleFunc("POST /api/auth/logout-others", s.handleAuthLogoutOthers)
 	s.mux.HandleFunc("POST /api/auth/forgot-password", s.handleAuthForgotPassword)
 	s.mux.HandleFunc("POST /api/auth/reset-password", s.handleAuthResetPassword)
 
@@ -184,6 +207,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/conversations", s.handleListConversations)
 	s.mux.HandleFunc("POST /api/conversations", s.handleCreateConversation)
+	s.mux.HandleFunc("DELETE /api/conversations", s.handleDeleteAllConversations)
 	s.mux.HandleFunc("GET /api/conversations/{id}", s.handleGetConversation)
 	s.mux.HandleFunc("DELETE /api/conversations/{id}", s.handleDeleteConversation)
 	s.mux.HandleFunc("GET /api/branches/{id}/messages", s.handleGetBranchMessages)
@@ -198,11 +222,32 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	s.mux.HandleFunc("POST /api/uploads", s.handleCreateUpload)
 	s.mux.HandleFunc("GET /api/uploads/{id}", s.handleGetUpload)
+	s.mux.HandleFunc("GET /api/files", s.handleListFiles)
+	s.mux.HandleFunc("POST /api/files", s.handleCreateFile)
+	s.mux.HandleFunc("GET /api/files/{id}", s.handleGetFile)
+	s.mux.HandleFunc("DELETE /api/files/{id}", s.handleDeleteFile)
 	s.mux.HandleFunc("GET /api/conversations/{id}/share", s.handleGetShareStatus)
 	s.mux.HandleFunc("POST /api/conversations/{id}/share", s.handleCreateShare)
 	s.mux.HandleFunc("DELETE /api/conversations/{id}/share", s.handleDeleteShare)
 	s.mux.HandleFunc("GET /api/shared/{token}", s.handleGetShared)
 	s.mux.HandleFunc("GET /api/shared/{token}/uploads/{id}", s.handleGetSharedUpload)
+
+	// Projects, Plugins, Notifications (Dot), and Usage (all DB-backed)
+	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
+	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
+	s.mux.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
+	s.mux.HandleFunc("PATCH /api/projects/{id}", s.handlePatchProject)
+	s.mux.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
+	s.mux.HandleFunc("GET /api/plugins", s.handleListPlugins)
+	s.mux.HandleFunc("POST /api/plugins", s.handleCreatePlugin)
+	s.mux.HandleFunc("PATCH /api/plugins/{id}", s.handlePatchPlugin)
+	s.mux.HandleFunc("DELETE /api/plugins/{id}", s.handleDeletePlugin)
+	s.mux.HandleFunc("GET /api/notifications", s.handleListNotifications)
+	s.mux.HandleFunc("POST /api/notifications", s.handleCreateNotification)
+	s.mux.HandleFunc("PATCH /api/notifications/{id}/read", s.handleMarkNotificationRead)
+	s.mux.HandleFunc("POST /api/notifications/read-all", s.handleMarkAllNotificationsRead)
+	s.mux.HandleFunc("DELETE /api/notifications/{id}", s.handleDeleteNotification)
+	s.mux.HandleFunc("GET /api/usage", s.handleUsageSummary)
 
 	// Agent catalog, runs and human approvals
 	s.mux.HandleFunc("GET /api/agents", s.handleListAgents)
@@ -269,10 +314,48 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 }
 
 type startGenerationPayload struct {
-	Model        string           `json:"model"`
-	Messages     []ollama.Message `json:"messages"`
-	ManualIntent routing.Intent   `json:"manual_intent,omitempty"`
-	Think        bool             `json:"think,omitempty"`
+	Model        string             `json:"model"`
+	Messages     []statelessMessage `json:"messages"`
+	ManualIntent routing.Intent     `json:"manual_intent,omitempty"`
+	Think        bool               `json:"think,omitempty"`
+}
+
+// statelessMessage is one turn of a chat that the server does not store. Documents travel apart from
+// the text, so that the gateway can choose what fits instead of refusing or overflowing.
+type statelessMessage struct {
+	ollama.Message
+	Documents []statelessDocument `json:"documents,omitempty"`
+}
+
+type statelessDocument struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// fitStateless builds the prompt of a chat with documents the same way as for a saved chat.
+func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs []statelessMessage) {
+	var system []string
+	var turns []prompt.ChatTurn
+	for _, m := range msgs {
+		if m.Role == "system" {
+			system = append(system, m.Content)
+			continue
+		}
+		t := prompt.ChatTurn{Role: m.Role, Content: m.Content, Images: m.Images}
+		for _, d := range m.Documents {
+			t.Documents = append(t.Documents, prompt.Document{Name: cleanFileName(d.Name), Text: d.Text})
+		}
+		turns = append(turns, t)
+	}
+	newest := &turns[len(turns)-1]
+	decision := routing.Route(newest.Content, req.ManualIntent, req.HasImageAttachment)
+	newest.PromptSuffix = decision.StyleHint
+	req.Decision = &decision
+	built, _, fit := prompt.BuildChat(strings.Join(system, "\n"), turns, s.contextTokens(ctx, req.Model))
+	req.Messages = built
+	if !fit.Complete() {
+		req.Notice = fit
+	}
 }
 
 func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
@@ -280,7 +363,7 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.allowRate(w, r, "generate:"+owner, 60) {
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImageBytes+2*guardrails.MaxInputBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStatelessBody))
 	if err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large or unreadable"})
 		return
@@ -303,7 +386,8 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Screen every client-supplied turn, since history is as untrusted as the latest message.
-	textBytes, hasImage := 0, false
+	textBytes, hasImage, hasDocument := 0, false, false
+	messages := make([]ollama.Message, 0, len(payload.Messages))
 	for _, m := range payload.Messages {
 		if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "message role must be system, user or assistant"})
@@ -313,6 +397,18 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tool fields are not accepted in chat messages"})
 			return
 		}
+		if len(m.Documents) > 0 && m.Role != "user" || len(m.Documents) > maxFilesPerTurn {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "documents belong to user messages, up to 5 each"})
+			return
+		}
+		for _, d := range m.Documents {
+			if len(d.Text) > maxStoredText {
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "a document can have up to 1 MB of text"})
+				return
+			}
+			hasDocument = true
+		}
+		messages = append(messages, m.Message)
 		textBytes += len(m.Content)
 		hasImage = hasImage || len(m.Images) > 0
 		check, err := guardrails.CheckInput(m.Content)
@@ -330,15 +426,19 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 		model = s.cfg.DefaultModel
 	}
 
-	gen, decision, err := s.manager.Start(chat.StartRequest{
+	start := chat.StartRequest{
 		OwnerID:            owner,
 		Model:              model,
-		Messages:           payload.Messages,
+		Messages:           messages,
 		ManualIntent:       payload.ManualIntent,
 		HasImageAttachment: hasImage,
 		Think:              payload.Think,
 		IdempotencyKey:     strings.TrimSpace(r.Header.Get("Idempotency-Key")),
-	})
+	}
+	if hasDocument {
+		s.fitStateless(r.Context(), &start, payload.Messages)
+	}
+	gen, decision, err := s.manager.Start(start)
 	if errors.Is(err, chat.ErrIdempotencyMismatch) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return

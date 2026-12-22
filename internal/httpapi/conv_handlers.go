@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -24,6 +25,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error, notFound, act
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": notFound})
 	case errors.Is(err, store.ErrInvalidText):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": store.ErrInvalidText.Error()})
+	case errors.Is(err, context.Canceled): // the browser left; nobody reads the answer
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "request cancelled"})
 	default:
 		s.logger.Error("store_request_failed", "action", action, "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to " + action})
@@ -53,7 +56,16 @@ func (s *Server) handleListConversations(w http.ResponseWriter, r *http.Request)
 	}
 	archived := r.URL.Query().Get("archived") == "true"
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	items, err := s.db.ListConversations(r.Context(), u.ID, archived, q, limit, offset)
+	var projectID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("project_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid project_id"})
+			return
+		}
+		projectID = &id
+	}
+	items, err := s.db.ListConversationsFiltered(r.Context(), u.ID, archived, q, projectID, limit, offset)
 	if err != nil {
 		s.writeStoreError(w, err, "", "list conversations")
 		return
@@ -84,7 +96,8 @@ func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		Title string `json:"title"`
+		Title     string `json:"title"`
+		ProjectID string `json:"project_id"`
 	}
 	if r.ContentLength != 0 && !decodeBody(w, r, 4096, &req) { // the body is optional
 		return
@@ -94,9 +107,18 @@ func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title must be at most 120 characters"})
 		return
 	}
-	conv, branch, err := s.db.CreateConversation(r.Context(), u.ID, title)
+	var projectID *uuid.UUID
+	if raw := strings.TrimSpace(req.ProjectID); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid project_id"})
+			return
+		}
+		projectID = &id
+	}
+	conv, branch, err := s.db.CreateConversationInProject(r.Context(), u.ID, title, projectID)
 	if err != nil {
-		s.writeStoreError(w, err, "", "create conversation")
+		s.writeStoreError(w, err, "project not found", "create conversation")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"conversation": conv, "branch": branch})
@@ -111,10 +133,43 @@ func (s *Server) handleDeleteConversation(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	if !s.stopGenerations(w, r, u.ID, &convID) {
+		return
+	}
 	if err := s.db.DeleteConversation(r.Context(), u.ID, convID); err != nil {
 		s.writeStoreError(w, err, "conversation not found", "delete conversation")
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// stopGenerations cancels replies that are being written for chats about to be deleted, so the model
+// does not keep working on them.
+func (s *Server) stopGenerations(w http.ResponseWriter, r *http.Request, userID uuid.UUID, convID *uuid.UUID) bool {
+	ids, err := s.db.ActiveGenerations(r.Context(), userID, convID)
+	if err != nil {
+		s.writeStoreError(w, err, "", "delete")
+		return false
+	}
+	for _, id := range ids {
+		s.manager.Cancel(userID.String(), id.String())
+	}
+	return true
+}
+
+// handleDeleteAllConversations erases every chat of the caller.
+func (s *Server) handleDeleteAllConversations(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok || !s.stopGenerations(w, r, u.ID, nil) {
+		return
+	}
+	if err := s.db.DeleteAllConversations(r.Context(), u.ID); err != nil {
+		s.writeStoreError(w, err, "", "delete chats")
+		return
+	}
+	s.audit(r.Context(), store.AuditEvent{
+		UserID: &u.ID, ActorType: "user", Action: "conversations.delete_all", ResourceType: "user", ResourceID: u.ID.String(),
+	})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
@@ -127,12 +182,7 @@ func (s *Server) handleGetBranchMessages(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	msgs, err := s.db.GetBranchPath(r.Context(), u.ID, branchID)
-	if err != nil {
-		s.writeStoreError(w, err, "branch not found", "load branch messages")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+	s.writeThread(w, r, u.ID, branchID)
 }
 
 func (s *Server) handleAppendBranchMessage(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +217,10 @@ func (s *Server) handleAppendBranchMessage(w http.ResponseWriter, r *http.Reques
 	msg, rev, err := s.db.AppendMessage(r.Context(), u.ID, branchID, req.ExpectedRevision, req.Role, req.Content, nil)
 	if errors.Is(err, store.ErrRevisionConflict) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "stale branch revision", "current_revision": rev})
+		return
+	}
+	if errors.Is(err, store.ErrBranchBusy) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "busy"})
 		return
 	}
 	if err != nil {

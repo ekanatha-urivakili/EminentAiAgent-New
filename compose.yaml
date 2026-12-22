@@ -21,6 +21,7 @@ services:
       OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       HOST_BRIDGE_URL: "${HOST_BRIDGE_URL:-http://host.docker.internal:5211}"
       WORKSPACE_RUNNER_SOCK: "/run/eai-ipc/runner.sock"
+      DOC_RUNNER_SOCK: "/run/eai-docs/docs.sock"
       POSTGRES_HOST: "postgres"
       POSTGRES_PORT: "5432"
       POSTGRES_DB: "eminentai"
@@ -41,6 +42,7 @@ services:
     volumes:
       - eai-files:/data/files
       - eai-ipc:/run/eai-ipc
+      - eai-docs:/run/eai-docs
     networks:
       - edge
       - data
@@ -139,6 +141,36 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # Reads PDF and Word attachments. The parsers face hostile files, so this container has no network,
+  # no secrets and no access to the workspace; it shares only this socket with the gateway.
+  doc-runner:
+    build:
+      context: .
+      dockerfile: cmd/doc-runner/Dockerfile
+    environment:
+      DOC_RUNNER_SOCK: "/run/eai-docs/docs.sock"
+      GOMEMLIMIT: "160MiB"
+    network_mode: "none"
+    volumes:
+      - eai-docs:/run/eai-docs
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/doc-runner", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging: *default-logging
+
   workspace-runner:
     profiles:
       - workspace
@@ -203,6 +235,7 @@ volumes:
   eai-pgdata: {}
   eai-files: {}
   eai-ipc: {}
+  eai-docs: {}
 
 secrets:
   bridge_token: { file: ./secrets/bridge_token }

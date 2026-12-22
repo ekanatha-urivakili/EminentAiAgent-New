@@ -79,6 +79,10 @@ func Assemble(tools []ToolDef, history []HistoryTurn, newUserMsg string, newSuff
 		})
 	}
 
+	return msgs, version(systemContent)
+}
+
+func version(systemContent string) string {
 	sum := sha256.Sum256([]byte(systemContent))
-	return msgs, SystemPreambleVersion + ":" + hex.EncodeToString(sum[:8])
+	return SystemPreambleVersion + ":" + hex.EncodeToString(sum[:8])
 }

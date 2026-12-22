@@ -257,7 +257,8 @@ EminentAiAgent-New/
   migrations/                   # golang-migrate SQL migrations (0001_init.up.sql, ...)
   cmd/
     gateway/                    # Main HTTP/SSE server entrypoint
-    workspace-runner/           # Sandboxed file/shell/zip/doc-extract RPC over Unix socket (network_mode: none)
+    workspace-runner/           # Sandboxed file/shell/zip RPC over Unix socket (network_mode: none)
+    doc-runner/                 # PDF/DOCX text extraction over its own Unix socket (network_mode: none, no mounts)
     mcp-runner/                 # Isolated MCP stdio/Streamable HTTP connector host (profile: mcp)
     host-bridge/                # Native macOS ARM64 LaunchAgent adapter
     importer/                   # One-time read-only SQLite -> PostgreSQL migration CLI
@@ -363,6 +364,7 @@ flowchart LR
 - Resolve explicit Chat/Plan/Agent mode, manual intent and model selection first. For Auto, use explicit attachment type and high-confidence language rules. Ambiguous follow-ups inherit the current branch context or ask for clarification. Never implicitly promote into action mode. Keep a visible intent/model badge and override.
 - Build the model catalog from locally installed models and capability probes. Retain legacy configured aliases and tier labels as importable metadata. Select only installed, compatible models and distinguish chat, coding, vision, tools, embedding and image capabilities. Offer a replacement or report a missing capability instead of silently losing the selected mode.
 - Keep a stable ordered preamble with versioned custom rules and tool schemas. Build messages from the selected branch path and stable attachment references. Reserve room for the next output and tools, cap history, and produce a bounded summary with provenance. Preserve original history. No classifier call, per-turn model pull, external network call or Redis RPC is required for ordinary routing.
+- Send attached documents whole while all of them fit. Otherwise rank passages of about 900 bytes against the newest question with BM25 in the gateway (`internal/prompt/passages.go`), honour a page or section named in the question, and sample evenly for summaries. The passages travel with the newest question, so earlier turns stay byte-identical for the prefix cache. The page names what was read. Embeddings were left out because a second resident model would compete with the chat model for memory; the cost is that a question sharing no words with the text can miss it.
 - Pin the context profile on the serving instance initially. Send supported thinking options only on models that advertise them, including nonboolean controls where applicable. Surface reasoning separately from answer text and define retention explicitly. Document any switch that changes actual source prompts, model or cache behavior. [Ollama streaming](https://docs.ollama.com/capabilities/streaming) · [Ollama thinking](https://docs.ollama.com/capabilities/thinking)
 
 ### LLD-05 PostgreSQL schema, query paths and artifacts
@@ -525,6 +527,7 @@ Tauri 2 opens the same gateway origin with a narrow navigation and permission al
 | PostgreSQL 17 | ARM64 Compose, named volume, data network, health probe | 512 MiB cap, 64 MiB shared buffers, 2 MiB work_mem, 20–30 max connections, gateway pool 4–8 |
 | Redis | Supported Redis 8.x ARM64 build pinned to its tested patch, internal service, no durability dependency | 192 MiB cap with 64 MiB key budget initially. Measure actual RSS and allocator overhead. |
 | Mailpit | ARM64 Compose, internal SMTP :1025, admin inbox UI/API :8025, optional opt-in host UI :18025 | 128 MiB cap, bounded message retention, dedicated volume if history is retained |
+| Document runner | Always on, own Unix socket, no network, mounts or secrets | 256 MiB cap, 1 CPU, one document at a time, 20 s per document |
 | Workspace runner | On-demand profile, shared Unix socket, exact workspace mount | Start at 256–512 MiB, cap CPU and process count, measure with approved project builds |
 | Native engines | Ollama resident, voice/image lazy, managed adapter or operator-managed Ollama | Begin with one model, one parallel request, ~4K context and 10–30 minute keep-alive under test |
 
@@ -779,12 +782,13 @@ sequenceDiagram
   participant PG as PostgreSQL and artifact volume
   participant Ollama
   UI->>Go: Upload approved file within size limits
-  Go->>Parser: Validate and extract a bounded excerpt
-  Parser-->>Go: Media metadata and safe excerpt
+  Go->>Parser: Validate and extract the text, up to 1 MB
+  Parser-->>Go: Text with page marks
   Go->>PG: Publish owned artifact and metadata
   Go-->>UI: Attachment ID and preview state
   UI->>Go: Send turn with attachment IDs
-  Go->>Ollama: Stream with approved excerpts or vision input
+  Go->>Go: Pick the passages that match the question, unless everything fits
+  Go->>Ollama: Stream with whole files, passages or vision input
 ```
 
 ### SD-06 Plan and promote
@@ -1091,7 +1095,7 @@ Use OWASP and NIST AI RMF as review inputs. Assess legal obligations separately 
 |---|---|---|
 | **LLM01 / ASI01** | Prompt Injection & Agent Goal Hijack | Delimited untrusted data blocks + **taint tracking** (external reads force fresh HITL approval on all subsequent write/shell/send tools, overriding remembered rules). |
 | **LLM02 / ASI06** | Sensitive Data Disclosure & Memory Leakage | 12 RE2 PII/secret redaction rules (`internal/redact`) on logs and outbound calls; AES-256-GCM secrets at rest; zero secrets injected into prompts. |
-| **LLM03 / LLM04** | Supply Chain & Parser Poisoning | Pinned ARM64 digests, model SHA-256 digests, `go.sum`, `govulncheck`, and isolated PDF/DOCX/image parsing in `workspace-runner` (`network_mode: none`). |
+| **LLM03 / LLM04** | Supply Chain & Parser Poisoning | Pinned ARM64 digests, model SHA-256 digests, `go.sum`, `govulncheck`, and isolated PDF/DOCX parsing in `doc-runner` (`network_mode: none`, no workspace mount, no secrets). |
 | **LLM05** | Improper Output Handling | Treat LLM output as untrusted input: strict JSON Schema validation, zero shell string interpolation, sanitized Markdown/Mermaid rendering. |
 | **LLM06 / ASI02** | Excessive Agency & Unsafe Tool Execution | `workspace-runner` with `network_mode: none`, read-only rootfs, `cap_drop: ALL`, symlink-resolved workspace containment, and exact `(run_id, step_id, action_digest, workspace_revision, expiry)` approvals. |
 | **LLM09** | Misinformation & Hallucination | Deterministic retrieval first, JSON Schema constrained decoding (max 1 repair retry), `[src:...]` provenance verification, explicit abstention protocol, and frozen `eval_hallucination.jsonl` CI gate. |
