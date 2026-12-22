@@ -353,6 +353,11 @@ func TestTurn_FilesInstructionsAndCapabilities(t *testing.T) {
 	req = model.last()
 	if m := req.Messages[len(req.Messages)-1]; len(m.Images) != 1 || strings.Contains(m.Content, "/api/uploads/") {
 		t.Errorf("image not sent to the model: %+v", m)
+	} else if !strings.Contains(m.Content, "/generate-image") {
+		t.Errorf("the model was not told how photos are changed: %q", m.Content)
+	}
+	if _, d := alice.do("GET", "/api/models", nil); d["photo_edit"].(obj)["match"] == "" {
+		t.Error("the page did not get the photo edit rule")
 	}
 
 	// Deleting the chat deletes its document.
