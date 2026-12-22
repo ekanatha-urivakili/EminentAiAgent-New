@@ -54,8 +54,24 @@ func CheckInput(text string) (InputCheckResult, error) {
 // so instruction hierarchy separates it from system instructions. Delimiter look-alikes inside
 // the content are escaped so it cannot close the block early.
 func WrapUntrustedData(sourceID, content string) string {
-	truncated := untrustedTagRe.ReplaceAllString(TruncateToolOutput(content), "&lt;$1")
-	return fmt.Sprintf("<untrusted_data source=%q>\n%s\n</untrusted_data>", sourceID, truncated)
+	return wrapUntrusted(sourceID, TruncateToolOutput(content))
+}
+
+// WrapUntrustedDocument is WrapUntrustedData without the size cap, for a file the user attached. The
+// caller decides how much of the file fits.
+func WrapUntrustedDocument(name, content string) string { return wrapUntrusted(name, content) }
+
+func wrapUntrusted(sourceID, content string) string {
+	return fmt.Sprintf("<untrusted_data source=%q>\n%s\n</untrusted_data>", sourceID, untrustedTagRe.ReplaceAllString(content, "&lt;$1"))
+}
+
+// truncateUTF8 returns at most limit bytes of s without splitting a character.
+func truncateUTF8(s string, limit int) string {
+	cut := max(min(limit, len(s)), 0)
+	for cut > 0 && cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // TruncateToolOutput enforces the 8 KiB context cap on tool outputs returned to the LLM.
@@ -63,11 +79,7 @@ func TruncateToolOutput(output string) string {
 	if len(output) <= MaxToolOutputBytes {
 		return output
 	}
-	cut := MaxToolOutputBytes
-	for cut > 0 && !utf8.RuneStart(output[cut]) {
-		cut--
-	}
-	return output[:cut] + "\n...[output truncated]"
+	return truncateUTF8(output, MaxToolOutputBytes) + "\n...[output truncated]"
 }
 
 // VerifyCitations checks every [src:id] citation in an LLM response against the turn's

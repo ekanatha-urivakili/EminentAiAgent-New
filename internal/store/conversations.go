@@ -36,8 +36,22 @@ type Conversation struct {
 	Title          string     `json:"title"`
 	Archived       bool       `json:"archived"`
 	ActiveBranchID *uuid.UUID `json:"active_branch_id,omitempty"`
+	ProjectID      *uuid.UUID `json:"project_id,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	PinnedAt       *time.Time `json:"pinned_at"`
+	Generating     bool       `json:"generating"` // a reply is being written right now
+}
+
+// conversationColumns reads a conversation aliased as c; scan it with scanConversation.
+const conversationColumns = `c.id, c.user_id, c.title, c.archived, c.active_branch_id, c.project_id, c.created_at, c.updated_at, c.pinned_at,
+	EXISTS (SELECT 1 FROM generations g JOIN branches gb ON gb.id = g.branch_id
+	         WHERE gb.conversation_id = c.id AND g.status IN ('queued','running','cancel_requested'))`
+
+func scanConversation(row pgx.Row) (Conversation, error) {
+	var c Conversation
+	err := row.Scan(&c.ID, &c.UserID, &c.Title, &c.Archived, &c.ActiveBranchID, &c.ProjectID, &c.CreatedAt, &c.UpdatedAt, &c.PinnedAt, &c.Generating)
+	return c, err
 }
 
 type Branch struct {
@@ -62,7 +76,13 @@ type Message struct {
 	RouteSource    *string    `json:"route_source,omitempty"`
 	Status         string     `json:"status"`
 	Feedback       *int16     `json:"feedback,omitempty"`
+	OutputTokens   *int       `json:"output_tokens,omitempty"`
+	TotalMS        *int       `json:"total_ms,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+
+	// Filled by LoadThread only.
+	Siblings []uuid.UUID `json:"siblings,omitempty"` // every alternative at this point, oldest first
+	Files    []File      `json:"files,omitempty"`
 }
 
 func newUUIDv7() uuid.UUID {
@@ -75,6 +95,11 @@ func newUUIDv7() uuid.UUID {
 
 // CreateConversation creates a conversation and its initial "main" branch atomically.
 func (d *DB) CreateConversation(ctx context.Context, userID uuid.UUID, title string) (Conversation, Branch, error) {
+	return d.CreateConversationInProject(ctx, userID, title, nil)
+}
+
+// CreateConversationInProject creates a conversation (optionally inside a project) and its initial "main" branch atomically.
+func (d *DB) CreateConversationInProject(ctx context.Context, userID uuid.UUID, title string, projectID *uuid.UUID) (Conversation, Branch, error) {
 	if title == "" {
 		title = "New Chat"
 	}
@@ -89,12 +114,16 @@ func (d *DB) CreateConversation(ctx context.Context, userID uuid.UUID, title str
 
 	var conv Conversation
 	err = tx.QueryRow(ctx, `
-		INSERT INTO conversations (id, user_id, title, active_branch_id)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, user_id, title, archived, active_branch_id, created_at, updated_at
-	`, convID, userID, title, branchID).Scan(
-		&conv.ID, &conv.UserID, &conv.Title, &conv.Archived, &conv.ActiveBranchID, &conv.CreatedAt, &conv.UpdatedAt,
+		INSERT INTO conversations (id, user_id, title, active_branch_id, project_id)
+		SELECT $1, $2, $3, $4, $5::uuid
+		 WHERE $5::uuid IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = $5::uuid AND p.user_id = $2)
+		RETURNING id, user_id, title, archived, active_branch_id, project_id, created_at, updated_at
+	`, convID, userID, title, branchID, projectID).Scan(
+		&conv.ID, &conv.UserID, &conv.Title, &conv.Archived, &conv.ActiveBranchID, &conv.ProjectID, &conv.CreatedAt, &conv.UpdatedAt,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Conversation{}, Branch{}, ErrNotFound
+	}
 	if err != nil {
 		return Conversation{}, Branch{}, wrapErr("insert conversation", err)
 	}
@@ -123,18 +152,24 @@ const MaxConversationPage = 200
 // ListConversations returns one page of owner-scoped conversations, most recently active first, with
 // optional archive and title substring filters.
 func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived bool, titleFilter string, limit, offset int) ([]Conversation, error) {
+	return d.ListConversationsFiltered(ctx, userID, archived, titleFilter, nil, limit, offset)
+}
+
+// ListConversationsFiltered returns one page of owner-scoped conversations with an optional project filter.
+func (d *DB) ListConversationsFiltered(ctx context.Context, userID uuid.UUID, archived bool, titleFilter string, projectID *uuid.UUID, limit, offset int) ([]Conversation, error) {
 	if limit <= 0 || limit > MaxConversationPage {
 		limit = 50
 	}
 	rows, err := d.Pool.Query(ctx, `
-		SELECT id, user_id, title, archived, active_branch_id, created_at, updated_at
-		  FROM conversations
-		 WHERE user_id = $1
-		   AND archived = $2
-		   AND ($3 = '' OR strpos(lower(title), lower($3)) > 0)
-		 ORDER BY updated_at DESC, id DESC
-		 LIMIT $4 OFFSET $5
-	`, userID, archived, titleFilter, limit, max(offset, 0))
+		SELECT `+conversationColumns+`
+		  FROM conversations c
+		 WHERE c.user_id = $1
+		   AND c.archived = $2
+		   AND ($3 = '' OR strpos(lower(c.title), lower($3)) > 0)
+		   AND ($4::uuid IS NULL OR c.project_id = $4::uuid)
+		 ORDER BY c.updated_at DESC, c.id DESC
+		 LIMIT $5 OFFSET $6
+	`, userID, archived, titleFilter, projectID, limit, max(offset, 0))
 	if err != nil {
 		return nil, wrapErr("list conversations", err)
 	}
@@ -142,8 +177,8 @@ func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived b
 
 	out := make([]Conversation, 0)
 	for rows.Next() {
-		var c Conversation
-		if err := rows.Scan(&c.ID, &c.UserID, &c.Title, &c.Archived, &c.ActiveBranchID, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		c, err := scanConversation(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan conversation: %w", err)
 		}
 		out = append(out, c)
@@ -174,6 +209,17 @@ func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) e
 	if err != nil {
 		return fmt.Errorf("find conversation images: %w", err)
 	}
+	var fileIDs []uuid.UUID
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(DISTINCT a.file_id), '{}')
+		  FROM message_attachments a
+		  JOIN messages m ON m.id = a.message_id
+		  JOIN conversations c ON c.id = m.conversation_id
+		 WHERE c.id = $1 AND c.user_id = $2
+	`, convID, userID).Scan(&fileIDs)
+	if err != nil {
+		return fmt.Errorf("find conversation files: %w", err)
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM conversations WHERE id = $1 AND user_id = $2`, convID, userID)
 	if err != nil {
 		return fmt.Errorf("delete conversation: %w", err)
@@ -193,10 +239,35 @@ func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) e
 			return fmt.Errorf("delete conversation images: %w", err)
 		}
 	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM files f WHERE f.user_id = $1 AND f.kind = 'attachment' AND f.id = ANY($2)
+		   AND NOT EXISTS (SELECT 1 FROM message_attachments a WHERE a.file_id = f.id)
+	`, userID, fileIDs); err != nil {
+		return fmt.Errorf("delete conversation files: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit delete conversation: %w", err)
 	}
 	return nil
+}
+
+// DeleteAllConversations erases every chat of the user with its images, documents and share links.
+func (d *DB) DeleteAllConversations(ctx context.Context, userID uuid.UUID) error {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin delete all conversations: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, stmt := range []string{
+		`DELETE FROM conversations WHERE user_id = $1`,
+		`DELETE FROM uploads WHERE user_id = $1`,
+		`DELETE FROM files WHERE user_id = $1 AND kind = 'attachment'`,
+	} {
+		if _, err := tx.Exec(ctx, stmt, userID); err != nil {
+			return fmt.Errorf("delete all conversations: %w", err)
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // GetBranchPath loads the ordered root-to-head message ancestry for a branch via recursive CTE.
@@ -204,19 +275,19 @@ func (d *DB) GetBranchPath(ctx context.Context, userID, branchID uuid.UUID) ([]M
 	rows, err := d.Pool.Query(ctx, `
 		WITH RECURSIVE path AS (
 			SELECT m.id, m.conversation_id, m.parent_id, m.role, m.content, m.prompt_suffix,
-			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.created_at, 0 AS depth
+			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.output_tokens, m.total_ms, m.created_at, 0 AS depth
 			  FROM messages m
 			  JOIN branches b ON b.head_message_id = m.id
 			  JOIN conversations c ON c.id = b.conversation_id
 			 WHERE b.id = $1 AND c.user_id = $2
 			UNION ALL
 			SELECT m.id, m.conversation_id, m.parent_id, m.role, m.content, m.prompt_suffix,
-			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.created_at, p.depth + 1
+			       m.thinking, m.model, m.intent, m.route_source, m.status, m.feedback, m.output_tokens, m.total_ms, m.created_at, p.depth + 1
 			  FROM messages m
 			  JOIN path p ON m.id = p.parent_id AND m.conversation_id = p.conversation_id
 		)
 		SELECT id, conversation_id, parent_id, role, content, prompt_suffix,
-		       thinking, model, intent, route_source, status, feedback, created_at
+		       thinking, model, intent, route_source, status, feedback, output_tokens, total_ms, created_at
 		  FROM path
 		 ORDER BY depth DESC
 	`, branchID, userID)
@@ -230,7 +301,7 @@ func (d *DB) GetBranchPath(ctx context.Context, userID, branchID uuid.UUID) ([]M
 		var m Message
 		if err := rows.Scan(
 			&m.ID, &m.ConversationID, &m.ParentID, &m.Role, &m.Content, &m.PromptSuffix,
-			&m.Thinking, &m.Model, &m.Intent, &m.RouteSource, &m.Status, &m.Feedback, &m.CreatedAt,
+			&m.Thinking, &m.Model, &m.Intent, &m.RouteSource, &m.Status, &m.Feedback, &m.OutputTokens, &m.TotalMS, &m.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
@@ -267,24 +338,15 @@ func (d *DB) AppendMessage(ctx context.Context, userID, branchID uuid.UUID, expe
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var convID uuid.UUID
-	var headID *uuid.UUID
-	var curRev int64
-	err = tx.QueryRow(ctx, `
-		SELECT b.conversation_id, b.head_message_id, b.revision
-		  FROM branches b
-		  JOIN conversations c ON c.id = b.conversation_id
-		 WHERE b.id = $1 AND c.user_id = $2
-		 FOR UPDATE OF b
-	`, branchID, userID).Scan(&convID, &headID, &curRev)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Message{}, 0, ErrNotFound
-	}
+	convID, headID, curRev, err := lockBranch(ctx, tx, userID, branchID)
 	if err != nil {
-		return Message{}, 0, fmt.Errorf("lock branch: %w", err)
+		return Message{}, 0, err
 	}
 	if expectedRevision > 0 && curRev != expectedRevision {
 		return Message{}, curRev, ErrRevisionConflict
+	}
+	if err := branchBusy(ctx, tx, branchID); err != nil {
+		return Message{}, curRev, err
 	}
 
 	msgID := newUUIDv7()

@@ -1,0 +1,71 @@
+# EminentAI Local
+
+Local-first AI chat and agent app: a Go gateway in Docker, with Ollama running natively on macOS. It runs on one
+16 GB Mac, so memory and model reloads are the scarcest resources.
+
+## Docs that describe the target, not the code
+
+- `ARCHITECTURE.md` is the plan. Not built: Eino, the MCP SDK, React/Vite, Tauri, `golang-migrate`, the importer.
+  Check `go.mod` and the code before relying on it. When you depart from it on purpose, update it in the same change.
+- `sqlc.yaml` exists, but nothing is generated. Queries are hand-written pgx in `internal/store`.
+- `.agents/skills/go-ai-agent-architect/SKILL.md` holds the security and grounding standards. Read it before work on
+  agents, tools or prompts. Its framework advice (Eino, sqlc) and its eval gate are not in use here;
+  `bench/eval_hallucination.jsonl` has no runner.
+
+## Commands
+
+Go is not installed on the host, so run it in Docker. Database tests **skip silently** without `TEST_POSTGRES_DSN`,
+and they **truncate `users`**, so only ever point it at this disposable database:
+
+```bash
+docker network create eai-test
+docker run -d --name eai-test-pg --network eai-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql/data postgres:17-alpine
+
+docker run --rm --network eai-test -v "$PWD":/src -w /src -v eai-test-go:/go -e GOCACHE=/go/cache -e GOFLAGS=-buildvcs=false \
+  -e TEST_POSTGRES_DSN='postgres://postgres:test@eai-test-pg:5432/postgres?sslmode=disable' \
+  golang:1.27 sh -c 'gofmt -l . && go vet ./... && go test -race -p 2 ./...'
+
+docker rm -f eai-test-pg && docker network rm eai-test
+```
+
+`golang:1.27-alpine` is smaller, but cannot run `-race`.
+
+## The running app holds real chats
+
+- `docker compose up` in this folder is the user's own instance, on port 5210. Never run `down -v` on it, and never
+  test against it.
+- Try changes in a separate stack: `GATEWAY_PORT=5299 docker compose -p eai-verify up -d --build`, and afterwards
+  `docker compose -p eai-verify down -v --rmi local`. The `-p` is what keeps the two apart.
+- Migrations run when the gateway starts. Add a new numbered `.up.sql` and `.down.sql` pair; never edit an existing one.
+
+## Rules for model calls
+
+- Never send `num_ctx`: it makes Ollama reload the model. Size prompts with `ContextLength` instead.
+- Keep `StaticSystemPreamble` free of dates, names and anything else that varies, and do not change earlier messages
+  between turns. Ollama reuses its cache only up to the first changed byte. Per-turn content goes with the newest message.
+- Every use of the model or GPU takes a lease from `internal/admission`. Never hold a database transaction during one.
+- Do not add a second resident model, such as one for embeddings, without asking. It evicts the chat model.
+- When something does not fit in the context, report it through `prompt.Fit` so the page can say so. Never cut silently.
+
+## Trust boundaries
+
+- Text from files, the web or tools reaches a prompt only through `guardrails.WrapUntrusted*`.
+- Model output is untrusted too: decode it with `guardrails.DecodeStrictJSON`, and never build a shell command from it.
+- Parse uploaded binary formats only in `doc-runner`, which has no network, secrets or mounts. Not in the gateway, and not
+  in `workspace-runner`, which can write to the user's project.
+- Agent tool limits are enforced in Go (`internal/agents/toolbox.go`, `internal/policy`), never only in a prompt.
+- Every query for user data filters by `user_id`. Another user's row is a 404, not a 403.
+- Never log prompts, replies, file contents or secrets, including inside wrapped errors.
+
+## Web page
+
+`internal/httpapi/ui.html` is the whole front end: no build step and no packages, embedded in the gateway, so rebuild to
+see a change. Keep exactly one inline `<script>` and no `onclick=` attributes; the content security policy blocks others.
+Insert model or user text with `textContent` or the existing `h()` and `renderMarkdown()`, never `innerHTML`.
+
+## Done means
+
+- The command above passes, with a regression test for each bug fixed.
+- A change to prompts or documents was also tried with the real model (`qwen3.5:4b`) in the separate stack. The fake
+  model in the tests cannot show a wrong answer.
+- Prefer the standard library. There are four direct dependencies; ask before adding a fifth.

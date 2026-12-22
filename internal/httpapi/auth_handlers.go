@@ -247,6 +247,70 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
 }
 
+// sessionHash identifies the caller's own session. requireUser has already checked the cookie.
+func sessionHash(r *http.Request) []byte {
+	c, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return auth.HashToken("")
+	}
+	return auth.HashToken(c.Value)
+}
+
+// handleAuthChangePassword replaces the password and signs out every other session.
+func (s *Server) handleAuthChangePassword(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok || !s.allowRate(w, r, "change-password:"+u.ID.String(), 5) {
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if !decodeBody(w, r, 4096, &req) {
+		return
+	}
+	if !auth.VerifyPassword(req.CurrentPassword, u.PasswordHash) {
+		// Not 401: the session is fine, and the page would treat 401 as signed out.
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the current password is not correct"})
+		return
+	}
+	newHash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	err = s.db.ChangePassword(r.Context(), u.ID, u.PasswordHash, newHash, sessionHash(r))
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the password was changed somewhere else, sign in again"})
+		return
+	}
+	if err != nil {
+		s.writeStoreError(w, err, "", "change password")
+		return
+	}
+	s.audit(r.Context(), store.AuditEvent{
+		UserID: &u.ID, ActorType: "user", Action: "auth.password_change", ResourceType: "user", ResourceID: u.ID.String(),
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "password_updated"})
+}
+
+// handleAuthLogoutOthers signs the caller out everywhere else.
+func (s *Server) handleAuthLogoutOthers(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	n, err := s.db.RevokeOtherSessions(r.Context(), u.ID, sessionHash(r))
+	if err != nil {
+		s.writeStoreError(w, err, "", "sign out other sessions")
+		return
+	}
+	s.audit(r.Context(), store.AuditEvent{
+		UserID: &u.ID, ActorType: "user", Action: "auth.logout_others", ResourceType: "user", ResourceID: u.ID.String(),
+	})
+	writeJSON(w, http.StatusOK, map[string]int64{"revoked": n})
+}
+
 func (s *Server) handleAuthForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
 		return

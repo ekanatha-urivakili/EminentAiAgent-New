@@ -19,17 +19,20 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireOwner(w, r); !ok {
 		return
 	}
+	installed := s.installedModels(r.Context())
 	names := []string{s.cfg.DefaultModel}
-	if lister, ok := s.ollama.(modelLister); ok {
-		models, err := lister.ListModels(r.Context())
-		if err != nil {
-			s.logger.Warn("list_models_failed", "error", err)
-		}
-		for _, m := range models {
-			if !slices.Contains(names, m.Name) {
-				names = append(names, m.Name)
-			}
+	for _, m := range installed {
+		if !slices.Contains(names, m.Name) {
+			names = append(names, m.Name)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"default": s.cfg.DefaultModel, "models": names})
+	if installed == nil {
+		installed = []ollama.ModelInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"default":   s.cfg.DefaultModel,
+		"models":    names,
+		"installed": installed, // with capabilities, so the UI can disable what a model cannot do
+		"images":    s.images != nil,
+	})
 }

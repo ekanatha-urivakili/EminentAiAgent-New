@@ -29,6 +29,7 @@ type Config struct {
 	RingMaxEvents     int
 	PublicURL         string // browser-facing base URL, used in reset links
 	WorkspaceSocket   string
+	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
 	// ImageBackendURL points at a native image server (stable-diffusion.cpp sd-server).
 	// Empty disables /generate-image.
@@ -79,6 +80,7 @@ func Load() Config {
 		RingMaxEvents:     2048,
 		PublicURL:         publicURL,
 		WorkspaceSocket:   strings.TrimSpace(os.Getenv("WORKSPACE_RUNNER_SOCK")),
+		DocsSocket:        strings.TrimSpace(os.Getenv("DOC_RUNNER_SOCK")),
 		AllowedOrigins:    origins,
 		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +50,35 @@ type StartRequest struct {
 	HasImageAttachment bool
 	Think              bool
 	IdempotencyKey     string
+
+	// The fields below are set for turns that are saved in the database.
+	ID       string            `json:"-"` // generation id; empty picks a random one
+	Decision *routing.Decision `json:"-"` // already routed, with any style hint already in Messages
+	Notice   any               `json:"-"` // published as a "context" event when not nil
+	Recorder Recorder          `json:"-"`
 }
+
+// Recorder saves a generation outside the manager. Both methods run off the stream reader, so a slow
+// database never delays tokens.
+type Recorder interface {
+	Checkpoint(ctx context.Context, s Snapshot) error
+	// Finish commits the outcome before subscribers hear about it. Its return value is sent to them.
+	Finish(ctx context.Context, r Result) (saved any, err error)
+}
+
+// Result is the terminal outcome of a generation.
+type Result struct {
+	Snapshot
+	PromptTokens int
+	OutputTokens int
+	TTFT         time.Duration
+	Total        time.Duration
+}
+
+const (
+	checkpointInterval = 2 * time.Second
+	recordTimeout      = 10 * time.Second
+)
 
 // Snapshot captures the committed partial or terminal state of a generation.
 type Snapshot struct {
@@ -71,7 +100,9 @@ type Generation struct {
 	decision    routing.Decision
 	fingerprint [sha256.Size]byte
 
+	started  time.Time
 	mu       sync.RWMutex
+	ttft     time.Duration
 	status   Status
 	content  strings.Builder
 	thinking strings.Builder
@@ -107,6 +138,7 @@ type Manager struct {
 	maxDuration time.Duration
 	ringCap     int
 	retention   time.Duration
+	workers     sync.WaitGroup
 
 	mu   sync.RWMutex
 	gens map[string]*Generation
@@ -140,6 +172,9 @@ func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision, error)
 		}
 	}
 	decision := routing.Route(lastUserText, req.ManualIntent, req.HasImageAttachment)
+	if req.Decision != nil {
+		decision = *req.Decision
+	}
 
 	raw, err := json.Marshal(req)
 	if err != nil {
@@ -161,7 +196,10 @@ func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision, error)
 		return existing, existing.decision, nil
 	}
 
-	id := newID()
+	id := req.ID
+	if id == "" {
+		id = newID()
+	}
 	workerCtx, cancel := context.WithTimeout(context.Background(), m.maxDuration)
 	gen := &Generation{
 		ID:          id,
@@ -172,6 +210,7 @@ func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision, error)
 		status:      StatusQueued,
 		cancel:      cancel,
 		doneCh:      make(chan struct{}),
+		started:     time.Now(),
 	}
 	m.gens[id] = gen
 	if idemKey != "" {
@@ -180,8 +219,13 @@ func (m *Manager) Start(req StartRequest) (*Generation, routing.Decision, error)
 
 	gen.Ring.Publish(id, "queued", map[string]any{"status": StatusQueued})
 	gen.Ring.Publish(id, "route", decision)
+	if req.Notice != nil {
+		gen.Ring.Publish(id, "context", req.Notice)
+	}
 
+	m.workers.Add(1)
 	go func() {
+		defer m.workers.Done()
 		m.run(workerCtx, gen, req, decision)
 		time.AfterFunc(m.retention, func() { m.evict(id, idemKey) })
 	}()
@@ -203,6 +247,18 @@ func (m *Manager) Shutdown() {
 	defer m.mu.RUnlock()
 	for _, g := range m.gens {
 		g.cancel()
+	}
+}
+
+// Drain waits until every generation has been recorded, or ctx ends. Call it after Shutdown.
+func (m *Manager) Drain(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() { m.workers.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -241,38 +297,43 @@ func (m *Manager) run(ctx context.Context, g *Generation, req StartRequest, deci
 	defer g.Ring.Close()
 	defer g.cancel()
 
+	stopCheckpoints := g.checkpoint(req.Recorder)
+	final, err := m.stream(ctx, g, req, decision)
+	stopCheckpoints()
+	m.finish(g, req.Recorder, final, err)
+}
+
+// stream runs the model while holding the inference lane. The lane is free again when it returns, so
+// saving the reply never blocks the next request.
+func (m *Manager) stream(ctx context.Context, g *Generation, req StartRequest, decision routing.Decision) (final ollama.ChatChunk, err error) {
 	lease, err := m.admission.Acquire(ctx, admission.PriorityInteractive)
 	if err != nil {
-		m.finish(g, err)
-		return
+		return final, err
 	}
 	defer lease.Release()
 
 	g.mu.Lock()
 	if g.status == StatusCancelRequested {
 		g.mu.Unlock()
-		m.finish(g, context.Canceled)
-		return
+		return final, context.Canceled
 	}
 	g.status = StatusRunning
 	g.mu.Unlock()
+	g.Ring.Publish(g.ID, "progress", map[string]any{"status": StatusRunning})
 
-	thinkFlag := req.Think
 	msgs := make([]ollama.Message, len(req.Messages))
 	copy(msgs, req.Messages)
-	if decision.StyleHint != "" && len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+	if req.Decision == nil && decision.StyleHint != "" && len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
 		// Append intent hint to the end of the user turn to keep the system preamble byte-stable.
 		msgs[len(msgs)-1].Content += "\n\n[Guidance: " + decision.StyleHint + "]"
 	}
 
-	chatReq := ollama.ChatRequest{
+	err = m.streamer.ChatStream(ctx, ollama.ChatRequest{
 		Model:    req.Model,
 		Messages: msgs,
 		Stream:   true,
-		Think:    &thinkFlag,
-	}
-
-	err = m.streamer.ChatStream(ctx, chatReq, func(chunk ollama.ChatChunk) error {
+		Think:    &req.Think,
+	}, func(chunk ollama.ChatChunk) error {
 		if chunk.Message.Thinking != "" {
 			g.appendDelta("thinking", &g.thinking, chunk.Message.Thinking)
 		}
@@ -280,24 +341,44 @@ func (m *Manager) run(ctx context.Context, g *Generation, req StartRequest, deci
 			g.appendDelta("token", &g.content, chunk.Message.Content)
 		}
 		if chunk.Done {
-			g.mu.Lock()
-			g.status = StatusCompleted
-			g.mu.Unlock()
-			g.Ring.Publish(g.ID, "done", map[string]any{
-				"status":         StatusCompleted,
-				"prompt_tokens":  chunk.PromptEvalCount,
-				"output_tokens":  chunk.EvalCount,
-				"load_ns":        chunk.LoadDuration,
-				"prompt_eval_ns": chunk.PromptEvalDuration,
-				"eval_ns":        chunk.EvalDuration,
-				"total_ns":       chunk.TotalDuration,
-			})
+			final = chunk
 		}
 		return nil
 	})
-	if err != nil {
-		m.finish(g, err)
+	return final, err
+}
+
+// checkpoint saves the partial reply periodically until the returned function is called.
+func (g *Generation) checkpoint(rec Recorder) (stop func()) {
+	if rec == nil {
+		return func() {}
 	}
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(checkpointInterval)
+		defer ticker.Stop()
+		var saved int64
+		for {
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+				snap := g.Snapshot()
+				if snap.CheckpointSeq == saved {
+					continue
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), recordTimeout)
+				if err := rec.Checkpoint(ctx, snap); err != nil {
+					slog.Warn("generation_checkpoint_failed", "generation", g.ID, "error", err)
+				} else {
+					saved = snap.CheckpointSeq
+				}
+				cancel()
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
 }
 
 // appendDelta publishes a delta and records it in the snapshot as one step. Otherwise a snapshot
@@ -305,33 +386,73 @@ func (m *Manager) run(ctx context.Context, g *Generation, req StartRequest, deci
 func (g *Generation) appendDelta(eventType string, dst *strings.Builder, delta string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.ttft == 0 {
+		g.ttft = time.Since(g.started)
+	}
 	ev, _ := g.Ring.Publish(g.ID, eventType, map[string]string{"delta": delta})
 	dst.WriteString(delta)
 	g.lastSeq = ev.Seq
 }
 
-func (m *Manager) finish(g *Generation, err error) {
-	g.mu.Lock()
-	if g.status == StatusCompleted {
-		g.mu.Unlock()
-		return
-	}
+// finish decides the outcome, records it, and only then tells subscribers.
+func (m *Manager) finish(g *Generation, rec Recorder, final ollama.ChatChunk, err error) {
+	g.mu.RLock()
+	cancelRequested, ttft := g.status == StatusCancelRequested, g.ttft
+	g.mu.RUnlock()
+
+	status, errMsg := StatusCompleted, ""
 	switch {
-	case errors.Is(err, context.Canceled) || g.status == StatusCancelRequested:
-		g.status = StatusCancelled
-		g.mu.Unlock()
-		g.Ring.Publish(g.ID, "cancelled", map[string]any{"status": StatusCancelled})
+	case err == nil: // the model finished, even if a cancel arrived at the same moment
+	case errors.Is(err, context.Canceled) || cancelRequested:
+		status = StatusCancelled
 	case errors.Is(err, context.DeadlineExceeded):
-		g.status = StatusInterrupted
-		g.errMsg = "generation timed out"
-		g.mu.Unlock()
-		g.Ring.Publish(g.ID, "error", map[string]any{"status": StatusInterrupted, "error": "generation timed out"})
+		status, errMsg = StatusInterrupted, "generation timed out"
 	default:
-		g.status = StatusFailed
-		g.errMsg = err.Error()
-		g.mu.Unlock()
-		g.Ring.Publish(g.ID, "error", map[string]any{"status": StatusFailed, "error": err.Error()})
+		status, errMsg = StatusFailed, err.Error()
 	}
+
+	payload := map[string]any{}
+	if rec != nil {
+		snap := g.Snapshot()
+		snap.Status, snap.Error = status, errMsg
+		ctx, cancel := context.WithTimeout(context.Background(), recordTimeout) // outlives a cancelled turn
+		saved, recErr := rec.Finish(ctx, Result{
+			Snapshot:     snap,
+			PromptTokens: final.PromptEvalCount,
+			OutputTokens: final.EvalCount,
+			TTFT:         ttft,
+			Total:        time.Since(g.started),
+		})
+		cancel()
+		if recErr != nil {
+			slog.Error("generation_save_failed", "generation", g.ID, "error", recErr)
+			status, errMsg = StatusFailed, "the reply could not be saved"
+		} else {
+			payload["saved"] = saved
+		}
+	}
+
+	g.mu.Lock()
+	g.status, g.errMsg = status, errMsg
+	g.mu.Unlock()
+
+	payload["status"] = status
+	event := "error"
+	switch status {
+	case StatusCompleted:
+		event = "done"
+		payload["prompt_tokens"] = final.PromptEvalCount
+		payload["output_tokens"] = final.EvalCount
+		payload["load_ns"] = final.LoadDuration
+		payload["prompt_eval_ns"] = final.PromptEvalDuration
+		payload["eval_ns"] = final.EvalDuration
+		payload["total_ns"] = final.TotalDuration
+	case StatusCancelled:
+		event = "cancelled"
+	default:
+		payload["error"] = errMsg
+	}
+	g.Ring.Publish(g.ID, event, payload)
 }
 
 func newID() string {

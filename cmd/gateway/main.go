@@ -17,6 +17,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/httpapi"
 	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/mail"
@@ -54,8 +55,18 @@ func main() {
 			logger.Error("postgres_migrate_failed", "error", err)
 			os.Exit(1)
 		}
+		interrupted, err := db.RecoverInterrupted(openCtx)
+		if err != nil {
+			cancel()
+			db.Close()
+			logger.Error("generation_recovery_failed", "error", err)
+			os.Exit(1)
+		}
 		cancel()
 		defer db.Close()
+		if interrupted > 0 {
+			logger.Info("interrupted_generations_recovered", "count", interrupted)
+		}
 		logger.Info("postgres_ready_and_migrated")
 	}
 
@@ -69,6 +80,10 @@ func main() {
 	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, ollamaClient).WithPersistence(db, rdb, mailer)
 	if cfg.ImageBackendURL != "" {
 		handler.WithImages(image.NewSDServerAdapter(cfg.ImageBackendURL, ctrl))
+	}
+
+	if cfg.DocsSocket != "" {
+		handler.WithDocuments(docs.NewClient(cfg.DocsSocket))
 	}
 
 	var runs *agents.Manager
@@ -104,27 +119,35 @@ func main() {
 	}()
 
 	if db != nil {
-		go purgeExpiredAuth(ctx, db, logger)
+		go purgeExpired(ctx, db, logger)
 	}
 
 	<-ctx.Done()
 	logger.Info("gateway_shutting_down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("gateway_shutdown_error", "error", err)
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	// Replies nobody was watching are still being saved, and the database closes after this.
+	if err := mgr.Drain(shutdownCtx); err != nil {
+		logger.Error("generation_drain_error", "error", err)
+	}
+	if shutdownErr != nil {
+		logger.Error("gateway_shutdown_error", "error", shutdownErr)
 		os.Exit(1)
 	}
 }
 
-// purgeExpiredAuth removes dead sessions and reset links at startup and then hourly.
-func purgeExpiredAuth(ctx context.Context, db *store.DB, logger *slog.Logger) {
+// purgeExpired removes dead sessions, reset links and unsent files at startup and then hourly.
+func purgeExpired(ctx context.Context, db *store.DB, logger *slog.Logger) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
 		purgeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		if err := db.PurgeExpiredAuth(purgeCtx); err != nil && ctx.Err() == nil {
 			logger.Warn("auth_purge_failed", "error", err)
+		}
+		if err := db.PurgeUnsentFiles(purgeCtx); err != nil && ctx.Err() == nil {
+			logger.Warn("file_purge_failed", "error", err)
 		}
 		cancel()
 		select {

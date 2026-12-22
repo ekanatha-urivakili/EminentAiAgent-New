@@ -46,7 +46,8 @@ func parseUUIDPath(w http.ResponseWriter, r *http.Request, name, label string) (
 
 // ---- Preferences and profile ----
 
-// handleGetSettings returns the signed-in user's stored documents ("preferences", "profile").
+// handleGetSettings returns the signed-in user's stored documents ("preferences", "profile",
+// "instructions").
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.requireUser(w, r)
 	if !ok {
@@ -68,11 +69,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req map[string]json.RawMessage
-	if !decodeBody(w, r, 2*maxSettingDocBytes, &req) {
+	if !decodeBody(w, r, 5*maxSettingDocBytes, &req) {
 		return
 	}
 	for key, raw := range req {
-		if key != "preferences" && key != "profile" {
+		if key != "preferences" && key != "profile" && key != "instructions" && key != "notifications" && key != "voice" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown settings document"})
 			return
 		}
@@ -91,6 +92,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if p.DisplayName != nil && utf8.RuneCountInString(*p.DisplayName) > maxDisplayRunes {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "display name is too long"})
+				return
+			}
+		}
+		if key == "instructions" {
+			if _, err := parseInstructions(raw); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
 		}
@@ -143,7 +150,7 @@ func (s *Server) handleMessageFeedback(w http.ResponseWriter, r *http.Request) {
 
 // ---- Conversation management ----
 
-// handlePatchConversation renames, archives, or switches the active branch of a conversation.
+// handlePatchConversation renames, archives, pins, or switches the active branch of a conversation.
 func (s *Server) handlePatchConversation(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.requireUser(w, r)
 	if !ok {
@@ -156,12 +163,14 @@ func (s *Server) handlePatchConversation(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Title          *string `json:"title"`
 		Archived       *bool   `json:"archived"`
+		Pinned         *bool   `json:"pinned"`
 		ActiveBranchID *string `json:"active_branch_id"`
+		ProjectID      *string `json:"project_id"`
 	}
 	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
-	patch := store.ConversationPatch{Archived: req.Archived}
+	patch := store.ConversationPatch{Archived: req.Archived, Pinned: req.Pinned}
 	if req.Title != nil {
 		title := strings.TrimSpace(*req.Title)
 		if n := utf8.RuneCountInString(title); n == 0 || n > maxTitleRunes {
@@ -178,9 +187,22 @@ func (s *Server) handlePatchConversation(w http.ResponseWriter, r *http.Request)
 		}
 		patch.ActiveBranchID = &branchID
 	}
+	if req.ProjectID != nil {
+		raw := strings.TrimSpace(*req.ProjectID)
+		if raw == "" {
+			patch.ClearProject = true
+		} else {
+			pid, err := uuid.Parse(raw)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid project_id"})
+				return
+			}
+			patch.ProjectID = &pid
+		}
+	}
 	conv, err := s.db.UpdateConversation(r.Context(), u.ID, convID, patch)
 	if err != nil {
-		s.writeStoreError(w, err, "conversation or branch not found", "update conversation")
+		s.writeStoreError(w, err, "conversation, project or branch not found", "update conversation")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv})
@@ -270,6 +292,7 @@ func writeImage(w http.ResponseWriter, up store.Upload) {
 type sharedMessage struct {
 	Role      string    `json:"role"`
 	Content   string    `json:"content"`
+	Files     []string  `json:"files,omitempty"` // names only; the contents are not shared
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -344,11 +367,12 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing to share yet"})
 		return
 	}
-	msgs, err := s.db.GetBranchPath(r.Context(), u.ID, *conv.ActiveBranchID)
+	thread, err := s.db.LoadThread(r.Context(), u.ID, *conv.ActiveBranchID)
 	if err != nil {
 		s.writeStoreError(w, err, "conversation not found", "load messages")
 		return
 	}
+	msgs := thread.Messages
 	if len(msgs) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing to share yet"})
 		return
@@ -363,9 +387,14 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	candidates := uploadIDsIn(msgs)
 	snap := sharedSnapshot{Title: conv.Title, CreatedAt: time.Now().UTC(), Messages: make([]sharedMessage, 0, len(msgs))}
 	for _, m := range msgs {
+		var files []string
+		for _, f := range m.Files {
+			files = append(files, f.Name)
+		}
 		snap.Messages = append(snap.Messages, sharedMessage{
 			Role:      m.Role,
 			Content:   shareContent(m.Content, token),
+			Files:     files,
 			CreatedAt: m.CreatedAt,
 		})
 	}
