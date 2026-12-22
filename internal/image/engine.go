@@ -1,0 +1,190 @@
+package image
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/eminentai/eminentai-local/internal/admission"
+)
+
+const (
+	maxImageBytes       = 20 << 20 // decoded image
+	maxJobResponseBytes = maxImageBytes*4/3 + 64<<10
+	defaultPollInterval = 500 * time.Millisecond
+	cancelTimeout       = 5 * time.Second
+)
+
+// Request describes a validated infographic or image generation job.
+type Request struct {
+	Prompt string
+	Width  int
+	Height int
+	Steps  int
+}
+
+// Engine isolates the unstable native stable-diffusion.cpp HTTP API behind a stable Go interface.
+type Engine interface {
+	Generate(ctx context.Context, req Request) ([]byte, error)
+}
+
+// SDServerAdapter talks to native stable-diffusion.cpp (sd-server) under an exclusive GPU lane.
+// Generation is asynchronous there: a job is submitted, then polled until it is terminal. See
+// https://github.com/leejet/stable-diffusion.cpp/blob/master/examples/server/api.md
+type SDServerAdapter struct {
+	baseURL      string
+	ctrl         *admission.Controller
+	client       *http.Client
+	pollInterval time.Duration
+}
+
+// NewSDServerAdapter creates an exclusive-lane adapter for native sd-server.
+func NewSDServerAdapter(baseURL string, ctrl *admission.Controller) *SDServerAdapter {
+	return &SDServerAdapter{
+		baseURL:      strings.TrimRight(baseURL, "/"),
+		ctrl:         ctrl,
+		client:       &http.Client{Timeout: 30 * time.Second}, // per call; the caller's context bounds the job
+		pollInterval: defaultPollInterval,
+	}
+}
+
+type sampleParams struct {
+	SampleSteps int `json:"sample_steps"`
+}
+
+type submitBody struct {
+	Prompt       string       `json:"prompt"`
+	Width        int          `json:"width"`
+	Height       int          `json:"height"`
+	SampleParams sampleParams `json:"sample_params"`
+	OutputFormat string       `json:"output_format"`
+}
+
+type job struct {
+	ID     string `json:"id"`
+	Status string `json:"status"` // queued | generating | completed | failed | cancelled
+	Result *struct {
+		Images []struct {
+			B64JSON string `json:"b64_json"`
+		} `json:"images"`
+	} `json:"result"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// Generate acquires the exclusive image GPU lane, submits a bounded job and waits for its image.
+// If ctx ends first, the job is cancelled so that it does not keep the GPU busy.
+func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, error) {
+	if req.Width <= 0 || req.Width > 1024 {
+		req.Width = 768
+	}
+	if req.Height <= 0 || req.Height > 1024 {
+		req.Height = 768
+	}
+	if req.Steps <= 0 || req.Steps > 20 {
+		req.Steps = 4
+	}
+
+	lease, err := a.ctrl.Acquire(ctx, admission.PriorityImage)
+	if err != nil {
+		return nil, fmt.Errorf("acquire image gpu lane: %w", err)
+	}
+	defer lease.Release()
+
+	current, err := a.call(ctx, http.MethodPost, "/sdcpp/v1/img_gen", submitBody{
+		Prompt: req.Prompt, Width: req.Width, Height: req.Height,
+		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
+	})
+	if err != nil {
+		return nil, err
+	}
+	if current.ID == "" {
+		return nil, errors.New("sd-server did not return a job id")
+	}
+	jobPath := "/sdcpp/v1/jobs/" + url.PathEscape(current.ID)
+
+	ticker := time.NewTicker(a.pollInterval)
+	defer ticker.Stop()
+	for {
+		switch current.Status {
+		case "completed":
+			return decodeImage(current)
+		case "failed", "cancelled":
+			detail := "no details"
+			if current.Error != nil && current.Error.Message != "" {
+				detail = current.Error.Message
+			}
+			return nil, fmt.Errorf("sd-server job %s: %s", current.Status, detail)
+		}
+		select {
+		case <-ctx.Done():
+			a.cancelJob(ctx, jobPath)
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+		if current, err = a.call(ctx, http.MethodGet, jobPath, nil); err != nil {
+			a.cancelJob(ctx, jobPath)
+			return nil, err
+		}
+	}
+}
+
+// cancelJob is best effort and runs even though ctx may already be done.
+func (a *SDServerAdapter) cancelJob(ctx context.Context, jobPath string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
+	defer cancel()
+	_, _ = a.call(ctx, http.MethodPost, jobPath+"/cancel", nil)
+}
+
+func (a *SDServerAdapter) call(ctx context.Context, method, path string, payload any) (job, error) {
+	var body io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return job{}, err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.baseURL+path, body)
+	if err != nil {
+		return job{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return job{}, fmt.Errorf("sd-server request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		errBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return job{}, fmt.Errorf("sd-server status %d: %s", resp.StatusCode, bytes.TrimSpace(errBytes))
+	}
+	var out job
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJobResponseBytes)).Decode(&out); err != nil {
+		return job{}, fmt.Errorf("decode sd-server response: %w", err)
+	}
+	return out, nil
+}
+
+func decodeImage(j job) ([]byte, error) {
+	if j.Result == nil || len(j.Result.Images) == 0 {
+		return nil, errors.New("sd-server completed the job without an image")
+	}
+	img, err := base64.StdEncoding.DecodeString(j.Result.Images[0].B64JSON)
+	if err != nil {
+		return nil, fmt.Errorf("decode sd-server image: %w", err)
+	}
+	if len(img) == 0 || len(img) > maxImageBytes {
+		return nil, fmt.Errorf("sd-server image size %d is out of bounds", len(img))
+	}
+	return img, nil
+}

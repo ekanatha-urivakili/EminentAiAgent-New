@@ -1,30 +1,58 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
+	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/mail"
 	"github.com/eminentai/eminentai-local/internal/ollama"
+	"github.com/eminentai/eminentai-local/internal/prompt"
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/routing"
 	"github.com/eminentai/eminentai-local/internal/store"
 )
 
 //go:embed ui.html
-var phase1UI []byte
+var indexHTML []byte
+
+// contentSecurityPolicy pins the one inline script by hash, so injected markup cannot run script.
+var contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; script-src '" +
+	inlineScriptHash(indexHTML) + "'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+func inlineScriptHash(page []byte) string {
+	_, rest, _ := bytes.Cut(page, []byte("<script>"))
+	script, _, _ := bytes.Cut(rest, []byte("</script>"))
+	sum := sha256.Sum256(script)
+	return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+}
+
+const (
+	maxImageBytes    = 8 << 20                                    // base64 image payload allowed per generation request
+	maxStatelessBody = maxImageBytes + 2*guardrails.MaxInputBytes // also holds the documents of the chat
+	bodyReadTimeout  = 30 * time.Second                           // slow-body protection for mutating requests
+	sseWriteTimeout  = 15 * time.Second                           // drops SSE subscribers that stop reading
+)
 
 // HealthChecker abstracts dependency readiness checks.
 type HealthChecker interface {
@@ -41,8 +69,13 @@ type Server struct {
 	db      *store.DB
 	redis   *redisx.Client
 	mailer  *mail.Client
+	agents  *agents.Manager
+	images  image.Engine
+	docs    DocumentReader
+	docLane chan struct{} // bounds memory held by large uploads
 	mux     *http.ServeMux
 	origins map[string]struct{}
+	hosts   map[string]struct{}
 }
 
 // WithPersistence attaches PostgreSQL, transient Redis, and Mailpit SMTP to the server.
@@ -53,11 +86,38 @@ func (s *Server) WithPersistence(db *store.DB, rdb *redisx.Client, mailer *mail.
 	return s
 }
 
+// WithImages enables the /generate-image route with the given image engine.
+func (s *Server) WithImages(e image.Engine) *Server {
+	s.images = e
+	return s
+}
+
+// DocumentReader turns a PDF or Word file into text.
+type DocumentReader interface {
+	Extract(ctx context.Context, raw []byte) (docs.Result, error)
+}
+
+// WithDocuments enables PDF and Word attachments.
+func (s *Server) WithDocuments(d DocumentReader) *Server {
+	s.docs = d
+	return s
+}
+
+// WithAgents enables the agent routes.
+func (s *Server) WithAgents(m *agents.Manager) *Server {
+	s.agents = m
+	return s
+}
+
 // NewServer constructs a hardened same-origin HTTP/SSE gateway handler.
 func NewServer(cfg config.Config, logger *slog.Logger, mgr *chat.Manager, ctrl *admission.Controller, ollamaHealth HealthChecker) *Server {
 	origins := make(map[string]struct{}, len(cfg.AllowedOrigins))
+	hosts := map[string]struct{}{"127.0.0.1": {}, "localhost": {}, "::1": {}}
 	for _, o := range cfg.AllowedOrigins {
 		origins[strings.ToLower(strings.TrimRight(o, "/"))] = struct{}{}
+		if u, err := url.Parse(o); err == nil && u.Hostname() != "" {
+			hosts[strings.ToLower(u.Hostname())] = struct{}{}
+		}
 	}
 	s := &Server{
 		cfg:     cfg,
@@ -66,7 +126,9 @@ func NewServer(cfg config.Config, logger *slog.Logger, mgr *chat.Manager, ctrl *
 		ctrl:    ctrl,
 		ollama:  ollamaHealth,
 		mux:     http.NewServeMux(),
+		docLane: make(chan struct{}, 2),
 		origins: origins,
+		hosts:   hosts,
 	}
 	s.routes()
 	return s
@@ -77,28 +139,54 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'")
+	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+
+	// A Host allow-list defeats DNS rebinding, where a hostile page resolves its own name to 127.0.0.1.
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if _, ok := s.hosts[strings.ToLower(strings.Trim(host, "[]"))]; !ok {
+		writeJSON(w, http.StatusMisdirectedRequest, map[string]string{"error": "host not allowed"})
+		return
+	}
 
 	// Enforce Origin allow-list on mutating requests (CSRF defense for localhost).
 	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete {
 		if origin := strings.ToLower(strings.TrimRight(r.Header.Get("Origin"), "/")); origin != "" {
-			if _, ok := s.origins[origin]; !ok {
+			if !s.originAllowed(origin, r.Host) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "origin not allowed"})
 				return
 			}
 		}
+		// Set per request: a server-wide ReadTimeout would also cut off long-lived SSE streams.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyReadTimeout))
 	}
 
 	s.mux.ServeHTTP(w, r)
 }
 
+// originAllowed accepts the page the request was sent to and the configured public URL. Cookies are
+// shared by every port on localhost, so another local site must not pass as this one.
+func (s *Server) originAllowed(origin, host string) bool {
+	if _, ok := s.origins[origin]; ok {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
+}
+
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /{$}", s.handleUI)
+	s.mux.HandleFunc("GET /c/{id}", s.handleUI) // deep link to a chat; the page reads the id itself
 	s.mux.HandleFunc("GET /livez", s.handleLivez)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("GET /api/health", s.handleReadyz)
 
 	s.mux.HandleFunc("POST /api/chat/generations", s.handleStartGeneration)
+	s.mux.HandleFunc("POST /api/branches/{id}/generations", s.handleStartTurn)
+	s.mux.HandleFunc("POST /api/messages/{id}/regenerate", s.handleRegenerate)
+	s.mux.HandleFunc("POST /api/branches/{id}/select", s.handleSelectAlternative)
 	s.mux.HandleFunc("GET /api/generations/{id}/events", s.handleGenerationEvents)
 	s.mux.HandleFunc("GET /api/generations/{id}/snapshot", s.handleGenerationSnapshot)
 	s.mux.HandleFunc("POST /api/generations/{id}/cancel", s.handleGenerationCancel)
@@ -108,23 +196,77 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
 	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
 	s.mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("POST /api/auth/change-password", s.handleAuthChangePassword)
+	s.mux.HandleFunc("POST /api/auth/logout-others", s.handleAuthLogoutOthers)
 	s.mux.HandleFunc("POST /api/auth/forgot-password", s.handleAuthForgotPassword)
 	s.mux.HandleFunc("POST /api/auth/reset-password", s.handleAuthResetPassword)
 
 	// Phase 2 Conversation Tree & FTS routes
+	s.mux.HandleFunc("POST /api/images/generations", s.handleImageGeneration)
+	s.mux.HandleFunc("GET /api/models", s.handleListModels)
+
 	s.mux.HandleFunc("GET /api/conversations", s.handleListConversations)
 	s.mux.HandleFunc("POST /api/conversations", s.handleCreateConversation)
+	s.mux.HandleFunc("DELETE /api/conversations", s.handleDeleteAllConversations)
+	s.mux.HandleFunc("GET /api/conversations/{id}", s.handleGetConversation)
 	s.mux.HandleFunc("DELETE /api/conversations/{id}", s.handleDeleteConversation)
 	s.mux.HandleFunc("GET /api/branches/{id}/messages", s.handleGetBranchMessages)
 	s.mux.HandleFunc("POST /api/branches/{id}/messages", s.handleAppendBranchMessage)
 	s.mux.HandleFunc("POST /api/branches/{id}/fork", s.handleForkBranch)
 	s.mux.HandleFunc("GET /api/search", s.handleSearchMessages)
+	s.mux.HandleFunc("PATCH /api/conversations/{id}", s.handlePatchConversation)
+	s.mux.HandleFunc("PUT /api/messages/{id}/feedback", s.handleMessageFeedback)
+
+	// Web UI: preferences, profile, image uploads and public read-only shares
+	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
+	s.mux.HandleFunc("POST /api/uploads", s.handleCreateUpload)
+	s.mux.HandleFunc("GET /api/uploads/{id}", s.handleGetUpload)
+	s.mux.HandleFunc("GET /api/files", s.handleListFiles)
+	s.mux.HandleFunc("POST /api/files", s.handleCreateFile)
+	s.mux.HandleFunc("GET /api/files/{id}", s.handleGetFile)
+	s.mux.HandleFunc("DELETE /api/files/{id}", s.handleDeleteFile)
+	s.mux.HandleFunc("GET /api/conversations/{id}/share", s.handleGetShareStatus)
+	s.mux.HandleFunc("POST /api/conversations/{id}/share", s.handleCreateShare)
+	s.mux.HandleFunc("DELETE /api/conversations/{id}/share", s.handleDeleteShare)
+	s.mux.HandleFunc("GET /api/shared/{token}", s.handleGetShared)
+	s.mux.HandleFunc("GET /api/shared/{token}/uploads/{id}", s.handleGetSharedUpload)
+
+	// Projects, Plugins, Notifications (Dot), and Usage (all DB-backed)
+	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
+	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
+	s.mux.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
+	s.mux.HandleFunc("PATCH /api/projects/{id}", s.handlePatchProject)
+	s.mux.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
+	s.mux.HandleFunc("GET /api/plugins", s.handleListPlugins)
+	s.mux.HandleFunc("POST /api/plugins", s.handleCreatePlugin)
+	s.mux.HandleFunc("PATCH /api/plugins/{id}", s.handlePatchPlugin)
+	s.mux.HandleFunc("DELETE /api/plugins/{id}", s.handleDeletePlugin)
+	s.mux.HandleFunc("GET /api/notifications", s.handleListNotifications)
+	s.mux.HandleFunc("POST /api/notifications", s.handleCreateNotification)
+	s.mux.HandleFunc("PATCH /api/notifications/{id}/read", s.handleMarkNotificationRead)
+	s.mux.HandleFunc("POST /api/notifications/read-all", s.handleMarkAllNotificationsRead)
+	s.mux.HandleFunc("DELETE /api/notifications/{id}", s.handleDeleteNotification)
+	s.mux.HandleFunc("GET /api/usage", s.handleUsageSummary)
+
+	// Agent catalog, runs and human approvals
+	s.mux.HandleFunc("GET /api/agents", s.handleListAgents)
+	s.mux.HandleFunc("GET /api/agent/runs", s.handleListRuns)
+	s.mux.HandleFunc("POST /api/agent/runs", s.handleStartRun)
+	s.mux.HandleFunc("GET /api/agent/runs/{id}", s.handleGetRun)
+	s.mux.HandleFunc("POST /api/agent/runs/{id}/cancel", s.handleCancelRun)
+	s.mux.HandleFunc("POST /api/agent/runs/{id}/approvals/{stepId}", s.handleDecideRun)
+
+	// Connectors, Deterministic Job Scoring & Observability
+	s.mux.HandleFunc("GET /api/connectors/catalog", s.handleConnectorsCatalog)
+	s.mux.HandleFunc("POST /api/jobs/score", s.handleJobScore)
+	s.mux.HandleFunc("GET /api/observability", s.handleObservability)
 }
 
 func (s *Server) handleUI(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(phase1UI)
+	_, _ = w.Write(indexHTML)
 }
 
 func (s *Server) handleLivez(w http.ResponseWriter, _ *http.Request) {
@@ -154,8 +296,15 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		redisStatus = "ok"
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":        "ready",
+	// PostgreSQL is required. Ollama and Redis outages only degrade the service.
+	code, status := http.StatusOK, "ready"
+	if pgStatus == "unavailable" {
+		code, status = http.StatusServiceUnavailable, "unavailable"
+	} else if ollamaStatus != "ok" {
+		status = "degraded"
+	}
+	writeJSON(w, code, map[string]any{
+		"status":        status,
 		"postgres":      pgStatus,
 		"redis":         redisStatus,
 		"ollama":        ollamaStatus,
@@ -165,16 +314,58 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 }
 
 type startGenerationPayload struct {
-	Model        string           `json:"model"`
-	Messages     []ollama.Message `json:"messages"`
-	ManualIntent routing.Intent   `json:"manual_intent,omitempty"`
-	Think        bool             `json:"think,omitempty"`
+	Model        string             `json:"model"`
+	Messages     []statelessMessage `json:"messages"`
+	ManualIntent routing.Intent     `json:"manual_intent,omitempty"`
+	Think        bool               `json:"think,omitempty"`
+}
+
+// statelessMessage is one turn of a chat that the server does not store. Documents travel apart from
+// the text, so that the gateway can choose what fits instead of refusing or overflowing.
+type statelessMessage struct {
+	ollama.Message
+	Documents []statelessDocument `json:"documents,omitempty"`
+}
+
+type statelessDocument struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// fitStateless builds the prompt of a chat with documents the same way as for a saved chat.
+func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs []statelessMessage) {
+	var system []string
+	var turns []prompt.ChatTurn
+	for _, m := range msgs {
+		if m.Role == "system" {
+			system = append(system, m.Content)
+			continue
+		}
+		t := prompt.ChatTurn{Role: m.Role, Content: m.Content, Images: m.Images}
+		for _, d := range m.Documents {
+			t.Documents = append(t.Documents, prompt.Document{Name: cleanFileName(d.Name), Text: d.Text})
+		}
+		turns = append(turns, t)
+	}
+	newest := &turns[len(turns)-1]
+	decision := routing.Route(newest.Content, req.ManualIntent, req.HasImageAttachment)
+	newest.PromptSuffix = decision.StyleHint
+	req.Decision = &decision
+	built, _, fit := prompt.BuildChat(strings.Join(system, "\n"), turns, s.contextTokens(ctx, req.Model))
+	req.Messages = built
+	if !fit.Complete() {
+		req.Notice = fit
+	}
 }
 
 func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, guardrails.MaxInputBytes+4096))
+	owner, ok := s.requireOwner(w, r)
+	if !ok || !s.allowRate(w, r, "generate:"+owner, 60) {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStatelessBody))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large or unreadable"})
 		return
 	}
 	var payload startGenerationPayload
@@ -187,15 +378,47 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Screen the latest user message with deterministic input guardrails.
-	lastMsg := payload.Messages[len(payload.Messages)-1]
-	check, err := guardrails.CheckInput(lastMsg.Content)
-	if err != nil {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
+	switch payload.ManualIntent {
+	case "", routing.IntentGeneral, routing.IntentCode, routing.IntentArchitecture, routing.IntentVision:
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown manual_intent"})
 		return
 	}
-	if check.InjectionSuspected {
-		s.logger.Warn("prompt_injection_signal_detected", "route", "chat_generation")
+
+	// Screen every client-supplied turn, since history is as untrusted as the latest message.
+	textBytes, hasImage, hasDocument := 0, false, false
+	messages := make([]ollama.Message, 0, len(payload.Messages))
+	for _, m := range payload.Messages {
+		if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "message role must be system, user or assistant"})
+			return
+		}
+		if len(m.ToolCalls) > 0 || m.ToolName != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tool fields are not accepted in chat messages"})
+			return
+		}
+		if len(m.Documents) > 0 && m.Role != "user" || len(m.Documents) > maxFilesPerTurn {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "documents belong to user messages, up to 5 each"})
+			return
+		}
+		for _, d := range m.Documents {
+			if len(d.Text) > maxStoredText {
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "a document can have up to 1 MB of text"})
+				return
+			}
+			hasDocument = true
+		}
+		messages = append(messages, m.Message)
+		textBytes += len(m.Content)
+		hasImage = hasImage || len(m.Images) > 0
+		check, err := guardrails.CheckInput(m.Content)
+		if err != nil || textBytes > guardrails.MaxInputBytes {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": guardrails.ErrInputTooLarge.Error()})
+			return
+		}
+		if check.InjectionSuspected {
+			s.logger.Warn("prompt_injection_signal_detected", "route", "chat_generation")
+		}
 	}
 
 	model := strings.TrimSpace(payload.Model)
@@ -203,22 +426,27 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 		model = s.cfg.DefaultModel
 	}
 
-	hasImage := false
-	for _, m := range payload.Messages {
-		if len(m.Images) > 0 {
-			hasImage = true
-			break
-		}
-	}
-
-	gen, decision := s.manager.Start(chat.StartRequest{
+	start := chat.StartRequest{
+		OwnerID:            owner,
 		Model:              model,
-		Messages:           payload.Messages,
+		Messages:           messages,
 		ManualIntent:       payload.ManualIntent,
 		HasImageAttachment: hasImage,
 		Think:              payload.Think,
 		IdempotencyKey:     strings.TrimSpace(r.Header.Get("Idempotency-Key")),
-	})
+	}
+	if hasDocument {
+		s.fitStateless(r.Context(), &start, payload.Messages)
+	}
+	gen, decision, err := s.manager.Start(start)
+	if errors.Is(err, chat.ErrIdempotencyMismatch) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to start generation"})
+		return
+	}
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"id":         gen.ID,
@@ -228,8 +456,11 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGenerationEvents(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	gen, ok := s.manager.Get(id)
+	owner, ok := s.requireOwner(w, r)
+	if !ok {
+		return
+	}
+	gen, ok := s.manager.Get(owner, r.PathValue("id"))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "generation not found"})
 		return
@@ -250,14 +481,19 @@ func (s *Server) handleGenerationEvents(w http.ResponseWriter, r *http.Request) 
 	replay, gap, liveCh, unsub := gen.Ring.Subscribe(lastSeq)
 	defer unsub()
 
+	var covered int64 // events already contained in the snapshot must not be replayed on top of it
 	if gap {
 		snap := gen.Snapshot()
+		covered = snap.CheckpointSeq
 		if err := writeSSE(w, rc, snap.CheckpointSeq, "snapshot", snap); err != nil {
 			return
 		}
 	}
 
 	for _, ev := range replay {
+		if ev.Seq <= covered {
+			continue
+		}
 		if err := writeRawSSE(w, rc, ev); err != nil {
 			return
 		}
@@ -275,22 +511,31 @@ func (s *Server) handleGenerationEvents(w http.ResponseWriter, r *http.Request) 
 			if !open {
 				return
 			}
+			if ev.Seq <= covered {
+				continue
+			}
 			if err := writeRawSSE(w, rc, ev); err != nil {
 				return
 			}
 		case <-ticker.C:
 			// Heartbeats intentionally carry no event ID.
+			_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
 			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
 				return
 			}
-			_ = rc.Flush()
+			if err := rc.Flush(); err != nil {
+				return
+			}
 		}
 	}
 }
 
 func (s *Server) handleGenerationSnapshot(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	gen, ok := s.manager.Get(id)
+	owner, ok := s.requireOwner(w, r)
+	if !ok {
+		return
+	}
+	gen, ok := s.manager.Get(owner, r.PathValue("id"))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "generation not found"})
 		return
@@ -299,8 +544,11 @@ func (s *Server) handleGenerationSnapshot(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleGenerationCancel(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	snap, ok := s.manager.Cancel(id)
+	owner, ok := s.requireOwner(w, r)
+	if !ok {
+		return
+	}
+	snap, ok := s.manager.Cancel(owner, r.PathValue("id"))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "generation not found"})
 		return
@@ -313,6 +561,7 @@ func writeRawSSE(w http.ResponseWriter, rc *http.ResponseController, ev chat.Eve
 	if err != nil {
 		return err
 	}
+	_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
 	if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.Seq, ev.Type, payload); err != nil {
 		return err
 	}
@@ -324,6 +573,7 @@ func writeSSE(w http.ResponseWriter, rc *http.ResponseController, seq int64, eve
 	if err != nil {
 		return err
 	}
+	_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
 	if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", seq, eventType, raw); err != nil {
 		return err
 	}

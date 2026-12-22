@@ -1,7 +1,10 @@
 package config
 
 import (
-	"fmt"
+	"crypto/rand"
+	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -24,7 +27,13 @@ type Config struct {
 	MaxStreamDuration time.Duration
 	HeartbeatInterval time.Duration
 	RingMaxEvents     int
+	PublicURL         string // browser-facing base URL, used in reset links
+	WorkspaceSocket   string
+	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
+	// ImageBackendURL points at a native image server (stable-diffusion.cpp sd-server).
+	// Empty disables /generate-image.
+	ImageBackendURL string
 }
 
 // Load reads configuration from environment variables and file-backed Docker secrets.
@@ -36,7 +45,21 @@ func Load() Config {
 		pgDB := envOr("POSTGRES_DB", "eminentai")
 		pgUser := envOr("POSTGRES_USER", "eai_app")
 		pgPass := secretOrEnv("POSTGRES_PASSWORD_FILE", "POSTGRES_PASSWORD")
-		pgDSN = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", pgUser, pgPass, pgHost, pgPort, pgDB)
+		// Build through url.URL so special characters in the password cannot corrupt the DSN.
+		pgDSN = (&url.URL{
+			Scheme:   "postgres",
+			User:     url.UserPassword(pgUser, pgPass),
+			Host:     net.JoinHostPort(pgHost, pgPort),
+			Path:     pgDB,
+			RawQuery: "sslmode=disable",
+		}).String()
+	}
+
+	publicURL := strings.TrimRight(envOr("PUBLIC_URL", "http://127.0.0.1:5210"), "/")
+	// The gateway also accepts the origin a request was addressed to, so no other port is listed.
+	origins := []string{publicURL}
+	if u, err := url.Parse(publicURL); err == nil && u.Port() != "" {
+		origins = append(origins, "http://127.0.0.1:"+u.Port(), "http://localhost:"+u.Port())
 	}
 
 	return Config{
@@ -50,20 +73,28 @@ func Load() Config {
 		SMTPHost:          envOr("SMTP_HOST", "mailpit"),
 		SMTPPort:          envOr("SMTP_PORT", "1025"),
 		SMTPFrom:          envOr("SMTP_FROM", "no-reply@eminentai.local"),
-		SetupToken:        secretOrEnv("SETUP_TOKEN_FILE", "SETUP_TOKEN"),
+		SetupToken:        setupToken(),
 		MaxQueueDepth:     8,
 		MaxStreamDuration: 10 * time.Minute,
 		HeartbeatInterval: 15 * time.Second,
 		RingMaxEvents:     2048,
-		AllowedOrigins: []string{
-			"http://127.0.0.1:5210",
-			"http://localhost:5210",
-			"http://127.0.0.1:5310",
-			"http://localhost:5310",
-			"http://127.0.0.1:8080",
-			"http://localhost:8080",
-		},
+		PublicURL:         publicURL,
+		WorkspaceSocket:   strings.TrimSpace(os.Getenv("WORKSPACE_RUNNER_SOCK")),
+		DocsSocket:        strings.TrimSpace(os.Getenv("DOC_RUNNER_SOCK")),
+		AllowedOrigins:    origins,
+		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
 	}
+}
+
+// setupToken fails closed: when a token file is configured but yields nothing, first-admin setup is
+// locked with a random token instead of being open to anyone.
+func setupToken() string {
+	token := secretOrEnv("SETUP_TOKEN_FILE", "SETUP_TOKEN")
+	if token == "" && strings.TrimSpace(os.Getenv("SETUP_TOKEN_FILE")) != "" {
+		slog.Error("setup_token_missing", "detail", "SETUP_TOKEN_FILE is set but has no usable token; first admin setup is locked")
+		return rand.Text()
+	}
+	return token
 }
 
 func envOr(key, fallback string) string {
@@ -75,9 +106,11 @@ func envOr(key, fallback string) string {
 
 func secretOrEnv(fileEnvKey, directEnvKey string) string {
 	if path := strings.TrimSpace(os.Getenv(fileEnvKey)); path != "" {
-		if b, err := os.ReadFile(path); err == nil {
+		b, err := os.ReadFile(path)
+		if err == nil {
 			return strings.TrimSpace(string(b))
 		}
+		slog.Warn("secret_file_unreadable", "env", fileEnvKey, "error", err)
 	}
 	return strings.TrimSpace(os.Getenv(directEnvKey))
 }

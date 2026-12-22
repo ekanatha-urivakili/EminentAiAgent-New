@@ -8,8 +8,8 @@ import (
 
 func TestVerifyCitations_SeparatesValidAndFabricated(t *testing.T) {
 	allowed := map[string]struct{}{
-		"doc1":        {},
-		"file_a:L10":  {},
+		"doc1":       {},
+		"file_a:L10": {},
 	}
 	answer := "Postgres uses SCRAM [src:doc1] and see [src:file_a:L10], unlike [src:hallucinated_99]."
 	valid, invalid := VerifyCitations(answer, allowed)

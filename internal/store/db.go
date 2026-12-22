@@ -58,6 +58,8 @@ func (d *DB) Health(ctx context.Context) error {
 	return d.Pool.Ping(ctx)
 }
 
+const migrationLockKey int64 = 0x6561695f6d69
+
 // Migrate applies embedded *.up.sql files idempotently inside schema_migrations.
 func (d *DB) Migrate(ctx context.Context) error {
 	const ensureTable = `
@@ -65,7 +67,20 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   version    TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );`
-	if _, err := d.Pool.Exec(ctx, ensureTable); err != nil {
+	conn, err := d.Pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire migration connection: %w", err)
+	}
+	defer conn.Release()
+	// Serialize migrators so two gateways starting together cannot apply the same file twice.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationLockKey); err != nil {
+		return fmt.Errorf("lock migrations: %w", err)
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrationLockKey)
+	}()
+
+	if _, err := conn.Exec(ctx, ensureTable); err != nil {
 		return fmt.Errorf("ensure schema_migrations: %w", err)
 	}
 
@@ -83,7 +98,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 	for _, name := range upFiles {
 		var exists bool
-		err := d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, name).Scan(&exists)
+		err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, name).Scan(&exists)
 		if err != nil {
 			return fmt.Errorf("check migration %s: %w", name, err)
 		}
@@ -96,7 +111,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			return fmt.Errorf("read migration %s: %w", name, err)
 		}
 
-		tx, err := d.Pool.Begin(ctx)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return fmt.Errorf("begin migration tx %s: %w", name, err)
 		}
