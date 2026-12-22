@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/hostbridge"
 )
 
 const (
@@ -25,6 +27,7 @@ const (
 
 // Request describes a validated infographic or image generation job.
 type Request struct {
+	Model  string // an ID from Models; empty picks the first
 	Prompt string
 	Width  int
 	Height int
@@ -34,6 +37,7 @@ type Request struct {
 // Engine isolates the unstable native stable-diffusion.cpp HTTP API behind a stable Go interface.
 type Engine interface {
 	Generate(ctx context.Context, req Request) ([]byte, error)
+	Models(ctx context.Context) []Model
 }
 
 // SDServerAdapter talks to native stable-diffusion.cpp (sd-server) under an exclusive GPU lane.
@@ -44,6 +48,10 @@ type SDServerAdapter struct {
 	ctrl         *admission.Controller
 	client       *http.Client
 	pollInterval time.Duration
+
+	// The fields below are set when the server is started on demand through the host bridge.
+	bridge  *hostbridge.Client
+	release func(ctx context.Context) error // frees the memory of the chat models first
 }
 
 // NewSDServerAdapter creates an exclusive-lane adapter for native sd-server.
@@ -56,11 +64,25 @@ func NewSDServerAdapter(baseURL string, ctrl *admission.Controller) *SDServerAda
 	}
 }
 
+// NewBridgeAdapter runs sd-server through the host bridge, only for the time of each image. release
+// frees the memory of loaded chat models, because both do not fit into 16 GB together.
+func NewBridgeAdapter(bridge *hostbridge.Client, ctrl *admission.Controller, release func(ctx context.Context) error) *SDServerAdapter {
+	return &SDServerAdapter{
+		baseURL:      bridge.EngineURL(hostbridge.EngineImages),
+		ctrl:         ctrl,
+		client:       bridge.HTTPClient(90 * time.Second), // the first call also starts the engine
+		pollInterval: defaultPollInterval,
+		bridge:       bridge,
+		release:      release,
+	}
+}
+
 type sampleParams struct {
 	SampleSteps int `json:"sample_steps"`
 }
 
 type submitBody struct {
+	Model        *modelChoice `json:"model,omitempty"`
 	Prompt       string       `json:"prompt"`
 	Width        int          `json:"width"`
 	Height       int          `json:"height"`
@@ -90,6 +112,17 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 	if req.Height <= 0 || req.Height > 1024 {
 		req.Height = 768
 	}
+	var choice *modelChoice
+	if a.bridge != nil {
+		m, err := pick(a.Models(ctx), req.Model)
+		if err != nil {
+			return nil, err
+		}
+		choice = m.choice()
+		if req.Steps <= 0 {
+			req.Steps = m.Steps
+		}
+	}
 	if req.Steps <= 0 || req.Steps > 20 {
 		req.Steps = 4
 	}
@@ -99,8 +132,20 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 		return nil, fmt.Errorf("acquire image gpu lane: %w", err)
 	}
 	defer lease.Release()
+	if a.bridge != nil {
+		if err := a.release(ctx); err != nil { // the image may still fit, so this is not fatal
+			slog.Warn("chat_model_release_failed", "error", err)
+		}
+		// The engine must be gone before the lane is free, or the chat model reloads next to it.
+		defer func() {
+			if err := a.bridge.Stop(context.WithoutCancel(ctx), hostbridge.EngineImages); err != nil {
+				slog.Warn("image_engine_stop_failed", "error", err)
+			}
+		}()
+	}
 
 	current, err := a.call(ctx, http.MethodPost, "/sdcpp/v1/img_gen", submitBody{
+		Model:  choice,
 		Prompt: req.Prompt, Width: req.Width, Height: req.Height,
 		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
 	})

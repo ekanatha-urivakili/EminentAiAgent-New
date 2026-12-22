@@ -2,6 +2,7 @@ package ollama
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,5 +52,35 @@ func TestChatStream_NeverSendsNumCtxAndParsesNDJSON(t *testing.T) {
 	}
 	if thinking.String() != "plan" || content.String() != "Hello world" || evalCount != 2 {
 		t.Fatalf("unexpected decoded stream: thinking=%q content=%q eval=%d", thinking.String(), content.String(), evalCount)
+	}
+}
+
+func TestChatStream_OfflineOllamaGivesAReadableError(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	err := NewClient(url).ChatStream(context.Background(), ChatRequest{Model: "m"}, func(ChatChunk) error { return nil })
+	if !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReleaseModels_UnloadsWhatIsResident(t *testing.T) {
+	var released []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/ps" {
+			_, _ = io.WriteString(w, `{"models":[{"name":"qwen3.5:4b","context_length":4096}]}`)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		released = append(released, r.URL.Path+string(b))
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	if err := NewClient(srv.URL).ReleaseModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(released) != 1 || released[0] != `/api/generate{"keep_alive":0,"model":"qwen3.5:4b"}` {
+		t.Errorf("got %q", released)
 	}
 }

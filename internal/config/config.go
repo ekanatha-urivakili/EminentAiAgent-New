@@ -16,6 +16,8 @@ type Config struct {
 	DefaultModel      string
 	OllamaBaseURL     string
 	HostBridgeURL     string
+	HostBridgeToken   string // empty disables native images and voice
+	DataKey           string // seals authenticator secrets; empty disables authenticator apps
 	PostgresDSN       string
 	RedisAddr         string
 	RedisPassword     string
@@ -32,7 +34,7 @@ type Config struct {
 	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
 	// ImageBackendURL points at a native image server (stable-diffusion.cpp sd-server).
-	// Empty disables /generate-image.
+	// Empty runs images through the host bridge, which starts sd-server only while it is needed.
 	ImageBackendURL string
 }
 
@@ -55,7 +57,7 @@ func Load() Config {
 		}).String()
 	}
 
-	publicURL := strings.TrimRight(envOr("PUBLIC_URL", "http://127.0.0.1:5210"), "/")
+	publicURL := strings.TrimRight(envOr("PUBLIC_URL", "http://localhost:5210"), "/")
 	// The gateway also accepts the origin a request was addressed to, so no other port is listed.
 	origins := []string{publicURL}
 	if u, err := url.Parse(publicURL); err == nil && u.Port() != "" {
@@ -67,6 +69,8 @@ func Load() Config {
 		DefaultModel:      envOr("DEFAULT_MODEL", "qwen3.5:4b"),
 		OllamaBaseURL:     strings.TrimRight(envOr("OLLAMA_BASE_URL", "http://127.0.0.1:11434"), "/"),
 		HostBridgeURL:     strings.TrimRight(envOr("HOST_BRIDGE_URL", "http://127.0.0.1:5211"), "/"),
+		HostBridgeToken:   secretOrEnv("HOST_BRIDGE_TOKEN_FILE", "HOST_BRIDGE_TOKEN"),
+		DataKey:           secretOrEnv("DATA_KEY_FILE", "DATA_KEY"),
 		PostgresDSN:       pgDSN,
 		RedisAddr:         strings.TrimSpace(os.Getenv("REDIS_ADDR")),
 		RedisPassword:     secretOrEnv("REDIS_PASSWORD_FILE", "REDIS_PASSWORD"),

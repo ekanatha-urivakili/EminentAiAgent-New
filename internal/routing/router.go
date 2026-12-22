@@ -3,6 +3,8 @@ package routing
 import (
 	"regexp"
 	"strings"
+
+	"github.com/eminentai/eminentai-local/internal/skills"
 )
 
 // Intent identifies the resolved routing category for a user turn.
@@ -19,7 +21,7 @@ const (
 // Decision captures the deterministic routing outcome and its provenance.
 type Decision struct {
 	Intent      Intent `json:"intent"`
-	RouteSource string `json:"route_source"` // manual | attachment | rule | default
+	RouteSource string `json:"route_source"` // skill | manual | attachment | rule | default
 	StyleHint   string `json:"style_hint,omitempty"`
 }
 
@@ -35,6 +37,16 @@ var (
 // Route resolves the intent deterministically in sub-millisecond time without an LLM call.
 // Ordinary chat routing NEVER implicitly promotes into side-effecting agent mode.
 func Route(text string, manualIntent Intent, hasImageAttachment bool) Decision {
+	if s, ok := skills.Match(text); ok { // the user asked for it by name, so it wins
+		intent := IntentGeneral
+		switch {
+		case hasImageAttachment:
+			intent = IntentVision
+		case s.Code:
+			intent = IntentCode
+		}
+		return Decision{Intent: intent, RouteSource: "skill", StyleHint: s.Guidance}
+	}
 	if manualIntent != "" {
 		return Decision{
 			Intent:      manualIntent,

@@ -22,3 +22,16 @@ func TestExtractCompleteSentences(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanTranscript(t *testing.T) {
+	for in, want := range map[string]string{
+		" Hello\n there. ":            "Hello there.",
+		"[BLANK_AUDIO]":               "",
+		" (music) [BLANK_AUDIO] ":     "",
+		"Call f(x) and then arr[0]. ": "Call f(x) and then arr[0].",
+	} {
+		if got := cleanTranscript(in); got != want {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}

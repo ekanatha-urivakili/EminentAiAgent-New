@@ -17,7 +17,7 @@ Starts all EminentAI Local services, verifies Docker and Ollama status,
 and frees any conflicting host ports before starting.
 
 Options:
-  --build         Rebuild Docker images before starting
+  --build         Rebuild the Docker images and the host bridge before starting
   --mailpit-ui    Also expose the Mailpit web UI (compose.mailpit-ui.yaml)
   --no-profiles   Start only core services (skip workspace-runner and mcp-runner)
   -h, --help      Show this help message
@@ -170,6 +170,14 @@ OLLAMA_HOST_URL="${OLLAMA_BASE_URL/host.docker.internal/127.0.0.1}"
 # --- 3. Verify Ollama status ---
 echo "3. Checking Ollama (${OLLAMA_HOST_URL})..."
 OLLAMA_STATUS="offline"
+if [[ "$OLLAMA_HOST_URL" == "http://127.0.0.1:11434" && -d /Applications/Ollama.app ]] && ! curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/dev/null 2>&1; then
+  echo "  [START] Ollama is not running; opening the Ollama app..."
+  open -g -a Ollama || true
+  for _ in $(seq 1 20); do
+    curl -fsS --max-time 1 "${OLLAMA_HOST_URL}/api/version" >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
 if curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/tmp/eai_ollama_ver.json 2>/dev/null; then
   OLLAMA_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /tmp/eai_ollama_ver.json || true)"
   rm -f /tmp/eai_ollama_ver.json
@@ -195,8 +203,37 @@ if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   free_port "$MAILPIT_UI_PORT" "mailpit-ui"
 fi
 
-# --- 5. Start all Docker Compose services ---
-echo "5. Starting Docker Compose services..."
+# --- 5. Start the host bridge (images and voice input) ---
+# It runs natively because the engines need the GPU. It starts an engine on demand and stops it when idle.
+echo "5. Starting the host bridge..."
+ENGINE_DIR="${ENGINE_HOME:-$HOME/Library/Application Support/EminentAI}"
+BRIDGE_BIN="$ENGINE_DIR/bin/host-bridge"
+BRIDGE_PID_FILE="$ENGINE_DIR/bridge.pid"
+BRIDGE_STATUS="not set up"
+if [[ -x "$BRIDGE_BIN" ]]; then
+  if [[ -n "$BUILD_FLAG" ]]; then bash host/engines.sh bridge; fi
+  old_pid="$(cat "$BRIDGE_PID_FILE" 2>/dev/null || true)"
+  # A process id can be reused, so stop it only if it still is our bridge.
+  if [[ -n "$old_pid" && "$(ps -p "$old_pid" -o comm= 2>/dev/null || true)" == "$BRIDGE_BIN" ]]; then
+    kill -TERM "$old_pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$old_pid" 2>/dev/null || break; sleep 0.5; done
+  fi
+  nohup "$BRIDGE_BIN" >"$ENGINE_DIR/bridge.log" 2>&1 </dev/null &
+  echo $! >"$BRIDGE_PID_FILE"
+  sleep 1
+  if kill -0 "$(cat "$BRIDGE_PID_FILE")" 2>/dev/null; then
+    BRIDGE_STATUS="online"
+    echo "  [OK] Host bridge is running."
+  else
+    BRIDGE_STATUS="offline"
+    echo "  [WARN] The host bridge did not start. See: ${ENGINE_DIR}/bridge.log" >&2
+  fi
+else
+  echo "  [SKIP] Images and voice input are not set up. To add them: bash host/engines.sh"
+fi
+
+# --- 6. Start all Docker Compose services ---
+echo "6. Starting Docker Compose services..."
 COMPOSE_ARGS=(-f compose.yaml)
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   COMPOSE_ARGS+=(-f compose.mailpit-ui.yaml)
@@ -218,8 +255,8 @@ fi
 
 docker compose "${COMPOSE_ARGS[@]}" "${UP_ARGS[@]}"
 
-# --- 6. Wait for Gateway readiness ---
-echo "6. Waiting for Gateway on http://127.0.0.1:${GATEWAY_PORT}..."
+# --- 7. Wait for Gateway readiness ---
+echo "7. Waiting for Gateway on http://127.0.0.1:${GATEWAY_PORT}..."
 gateway_ready=0
 for _ in $(seq 1 30); do
   if curl -fsS --max-time 2 "http://127.0.0.1:${GATEWAY_PORT}/livez" >/dev/null 2>&1; then
@@ -234,7 +271,7 @@ echo "=== Startup Summary ==="
 docker compose "${COMPOSE_ARGS[@]}" ps
 echo ""
 if [[ "$gateway_ready" -eq 1 ]]; then
-  echo "  [OK] Gateway UI:   http://127.0.0.1:${GATEWAY_PORT}"
+  echo "  [OK] Gateway UI:   http://localhost:${GATEWAY_PORT}   (Touch ID and passkeys work only on this address)"
 else
   echo "  [WARN] Gateway did not respond on /livez within 30s. Check logs with: docker compose logs -f gateway" >&2
 fi
@@ -242,6 +279,12 @@ fi
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   echo "  [OK] Mailpit UI:   http://127.0.0.1:${MAILPIT_UI_PORT}"
 fi
+
+case "$BRIDGE_STATUS" in
+  online) echo "  [OK] Images/voice: host bridge online" ;;
+  offline) echo "  [WARN] Images/voice: host bridge OFFLINE" ;;
+  *) echo "  [--] Images/voice: not set up (bash host/engines.sh)" ;;
+esac
 
 if [[ "$OLLAMA_STATUS" == "online" ]]; then
   echo "  [OK] Ollama:       online (${OLLAMA_HOST_URL})"

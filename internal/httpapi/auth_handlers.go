@@ -153,27 +153,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plainTok, tokHash, err := auth.GenerateToken()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
-		return
-	}
-	exp := time.Now().Add(30 * 24 * time.Hour)
-	if err := s.db.CreateSession(r.Context(), tokHash, user.ID, exp); err != nil {
-		s.logger.Error("session_create_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
-		return
-	}
-	s.audit(r.Context(), store.AuditEvent{
-		UserID:       &user.ID,
-		ActorType:    "user",
-		Action:       "auth.register",
-		ResourceType: "user",
-		ResourceID:   user.ID.String(),
-	})
-
-	s.setSessionCookie(w, plainTok, exp)
-	writeJSON(w, http.StatusCreated, user)
+	s.startSession(w, r, user, http.StatusCreated, "auth.register")
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -209,27 +189,16 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plainTok, tokHash, err := auth.GenerateToken()
+	mfa, err := s.db.GetMFA(r.Context(), user.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
+		s.writeStoreError(w, err, "", "sign in")
 		return
 	}
-	exp := time.Now().Add(30 * 24 * time.Hour)
-	if err := s.db.CreateSession(r.Context(), tokHash, user.ID, exp); err != nil {
-		s.logger.Error("session_create_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
+	if mfa.Enabled() {
+		s.askSecondStep(w, r, user, mfa)
 		return
 	}
-	s.audit(r.Context(), store.AuditEvent{
-		UserID:       &user.ID,
-		ActorType:    "user",
-		Action:       "auth.login",
-		ResourceType: "session",
-		ResourceID:   user.ID.String(),
-	})
-
-	s.setSessionCookie(w, plainTok, exp)
-	writeJSON(w, http.StatusOK, user)
+	s.startSession(w, r, user, http.StatusOK, "auth.login")
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {

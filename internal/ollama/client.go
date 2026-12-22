@@ -22,6 +22,9 @@ const (
 // ErrIncompleteStream means the connection closed before Ollama sent its final "done" chunk.
 var ErrIncompleteStream = errors.New("ollama stream ended before completion")
 
+// ErrUnreachable is safe to show to the user, unlike the network error behind it.
+var ErrUnreachable = errors.New("Ollama is not running. Open the Ollama app, then try again.")
+
 // Message represents a single chat turn in Ollama's /api/chat payload.
 type Message struct {
 	Role     string   `json:"role"`
@@ -161,6 +164,9 @@ func (c *Client) ChatStream(ctx context.Context, reqBody ChatRequest, onChunk fu
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Op == "dial" {
+			return fmt.Errorf("%w (%w)", ErrUnreachable, err)
+		}
 		return fmt.Errorf("ollama chat stream: %w", err)
 	}
 	defer resp.Body.Close()
@@ -204,35 +210,77 @@ func (c *Client) ChatStream(ctx context.Context, reqBody ChatRequest, onChunk fu
 // ContextLength reports the context size of a loaded model, or 0 when it is not loaded.
 // Callers size prompts to it because the gateway never overrides num_ctx per request.
 func (c *Client) ContextLength(ctx context.Context, model string) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/ps", nil)
+	loaded, err := c.loadedModels(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("build ollama ps request: %w", err)
+		return 0, err
 	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("ollama ps: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("ollama ps status %d", resp.StatusCode)
-	}
-	var out struct {
-		Models []struct {
-			Name          string `json:"name"`
-			ContextLength int    `json:"context_length"`
-		} `json:"models"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return 0, fmt.Errorf("decode ollama ps: %w", err)
-	}
-	for _, m := range out.Models {
+	for _, m := range loaded {
 		if m.Name == model || m.Name == model+":latest" {
 			return m.ContextLength, nil
 		}
 	}
 	return 0, nil
+}
+
+type loadedModel struct {
+	Name          string `json:"name"`
+	ContextLength int    `json:"context_length"`
+}
+
+func (c *Client) loadedModels(ctx context.Context) ([]loadedModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/ps", nil)
+	if err != nil {
+		return nil, fmt.Errorf("build ollama ps request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ollama ps: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ollama ps status %d", resp.StatusCode)
+	}
+	var out struct {
+		Models []loadedModel `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode ollama ps: %w", err)
+	}
+	return out.Models, nil
+}
+
+// ReleaseModels unloads every resident model, so that another engine can use the memory. The next chat
+// loads its model again.
+func (c *Client) ReleaseModels(ctx context.Context) error {
+	loaded, err := c.loadedModels(ctx)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for _, m := range loaded {
+		payload, err := json.Marshal(map[string]any{"model": m.Name, "keep_alive": 0})
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/generate", bytes.NewReader(payload))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("release model: %w", err)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("release model status %d", resp.StatusCode)
+		}
+	}
+	return nil
 }
 
 // ModelInfo is one installed model from GET /api/tags. Capabilities are empty on older servers.

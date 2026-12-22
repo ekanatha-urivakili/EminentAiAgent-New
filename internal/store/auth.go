@@ -96,6 +96,20 @@ func (d *DB) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	return u, nil
 }
 
+// GetUser fetches a user by id.
+func (d *DB) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
+	var u User
+	err := d.Pool.QueryRow(ctx, `SELECT id, email, password_hash, is_admin, created_at FROM users WHERE id = $1`, id).
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.IsAdmin, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("get user: %w", err)
+	}
+	return u, nil
+}
+
 // CreateSession stores a SHA-256 hashed session token with an explicit expiry.
 func (d *DB) CreateSession(ctx context.Context, tokenHash []byte, userID uuid.UUID, expiresAt time.Time) error {
 	_, err := d.Pool.Exec(ctx, `
@@ -170,6 +184,9 @@ func (d *DB) ChangePassword(ctx context.Context, userID uuid.UUID, oldHash, newH
 	if _, err := tx.Exec(ctx, `UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
 		return fmt.Errorf("revoke reset links: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM auth_challenges WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("end pending sign-ins: %w", err)
+	}
 	return tx.Commit(ctx)
 }
 
@@ -180,6 +197,9 @@ func (d *DB) PurgeExpiredAuth(ctx context.Context) error {
 	}
 	if _, err := d.Pool.Exec(ctx, `DELETE FROM password_resets WHERE expires_at < now() OR used_at < now()`); err != nil {
 		return fmt.Errorf("purge password resets: %w", err)
+	}
+	if _, err := d.Pool.Exec(ctx, `DELETE FROM auth_challenges WHERE expires_at < now()`); err != nil {
+		return fmt.Errorf("purge auth challenges: %w", err)
 	}
 	return nil
 }
@@ -229,6 +249,9 @@ func (d *DB) ConsumePasswordReset(ctx context.Context, tokenHash []byte, newPass
 	}
 	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return uuid.Nil, fmt.Errorf("revoke user sessions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM auth_challenges WHERE user_id = $1`, userID); err != nil {
+		return uuid.Nil, fmt.Errorf("end pending sign-ins: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

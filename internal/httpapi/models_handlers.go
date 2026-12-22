@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 )
 
@@ -29,10 +30,17 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if installed == nil {
 		installed = []ollama.ModelInfo{}
 	}
+	imageModels := []image.Model{}
+	if s.images != nil {
+		imageModels = append(imageModels, s.images.Models(r.Context())...)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"default":   s.cfg.DefaultModel,
 		"models":    names,
 		"installed": installed, // with capabilities, so the UI can disable what a model cannot do
-		"images":    s.images != nil,
+		"images":    len(imageModels) > 0,
+
+		"image_models": imageModels,
+		"voice":        s.voice != nil && s.voiceReady(r.Context()),
 	})
 }
