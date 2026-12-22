@@ -33,6 +33,11 @@ type Config struct {
 	WorkspaceSocket   string
 	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
+
+	CarouselNewsRegion string
+	CarouselXToken     string
+	CarouselXLocation  string
+
 	// ImageBackendURL points at a native image server (stable-diffusion.cpp sd-server).
 	// Empty runs images through the host bridge, which starts sd-server only while it is needed.
 	ImageBackendURL string
@@ -87,6 +92,10 @@ func Load() Config {
 		DocsSocket:        strings.TrimSpace(os.Getenv("DOC_RUNNER_SOCK")),
 		AllowedOrigins:    origins,
 		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
+
+		CarouselNewsRegion: envOr("CAROUSEL_NEWS_REGION", "GB"),
+		CarouselXToken:     envOr("CAROUSEL_X_BEARER_TOKEN", ""),
+		CarouselXLocation:  envOr("CAROUSEL_X_WOEID", ""),
 	}
 }
 

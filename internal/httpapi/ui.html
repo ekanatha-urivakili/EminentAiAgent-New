@@ -3098,6 +3098,7 @@
       const items = [
         { label: 'Add photos & files', hint: 'Upload from computer', icon: 'clip', kbd: '⌘U', run: () => $('fileInput').click() },
         { label: 'Add Space files', hint: 'Browse and search your files', icon: 'space', run: openSpacePicker },
+        { label: 'Instagram carousel', hint: 'Draft and style portrait slides', icon: 'image', run: () => location.assign('/carousel') },
       ];
       if (state.images) {
         items.push({ label: 'Create image', hint: 'Generate a picture locally', icon: 'image', run: () => { promptEl.value = '/generate-image '; promptEl.focus(); autosize(); updateSendEnabled(); } });
@@ -3793,19 +3794,70 @@
         if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', request)];
       } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
       const model = photo ? imageEditor() : currentImageModel();
-      let picture = '';
-      await runMediaJob(conv, `${photo ? 'Editing the photo' : 'Creating the image'}${model ? ' with ' + model.name : ''}`, {
+      const pictures = [];
+      await runMediaJob(conv, photo ? 'Editing the photo' : 'Creating images', {
         path: '/api/images/generations',
-        body: async () => ({ prompt, model: model?.id, ...(photo ? await photoForEdit(photo.src) : {}) }),
-        onLine: async (d) => { if (d.picture) picture = await keepPicture(d.picture.image); },
-        reply: () => picture && `![${altText(prompt)}](${picture})`,
+        body: async () => ({ prompt, model: model?.id, chat_model: currentModel(), render_text: true, ...(photo ? await photoForEdit(photo.src) : {}) }),
+        onLine: async (d, node) => {
+          if (!d.picture && !d.text_page) return;
+          const title = altText(d.text_page?.title || prompt);
+          const src = await keepPicture(d.picture?.image || drawTextPage(d.text_page, d.notebook));
+          pictures.push(`![${title}](${src})`);
+          node.append(h('img', { src, alt: title, tabindex: '0', title: 'Open image' }));
+          scrollToEnd();
+        },
+        reply: (failed) => pictures.length && [...pictures, failed && 'Image generation stopped before completion.'].filter(Boolean).join('\n\n'),
       });
+    }
+
+    // Use canvas text so the copy is preserved and the result follows the regular PNG upload flow.
+    function drawTextPage(page, notebook) {
+      const width = 1080, left = 86, textWidth = width - left - 70, lineHeight = 48;
+      const canvas = h('canvas', { width });
+      const g = canvas.getContext('2d');
+      const family = notebook ? '"Chalkboard SE", "Comic Sans MS", cursive' : 'system-ui, sans-serif';
+      const titleFont = `bold 49px ${family}`, bodyFont = `33px ${family}`;
+      const wrap = (text, font) => {
+        g.font = font;
+        const lines = [];
+        let line = '';
+        for (const word of text.trim().split(/\s+/)) {
+          const joined = line ? line + ' ' + word : word;
+          if (line && g.measureText(joined).width > textWidth) { lines.push(line); line = word; }
+          else line = joined;
+        }
+        return [...lines, line];
+      };
+      const title = wrap(page.title, titleFont);
+      const paragraphs = page.lines.map((line) => wrap(line, bodyFont));
+      const bodyStart = 155 + (title.length - 1) * 60;
+      canvas.height = Math.max(460, bodyStart + paragraphs.reduce((sum, lines) => sum + lines.length * lineHeight + 12, 0) + 48);
+      g.fillStyle = notebook ? '#fffdf3' : '#f7faff';
+      g.fillRect(0, 0, width, canvas.height);
+      if (notebook) {
+        g.fillStyle = '#d3e1ed';
+        for (let y = 102; y < canvas.height; y += lineHeight) g.fillRect(0, y, width, 2);
+        g.fillStyle = '#e6a3a3';
+        g.fillRect(left - 22, 0, 2, canvas.height);
+      }
+      g.direction = 'ltr';
+      g.font = titleFont;
+      g.fillStyle = '#173b61';
+      title.forEach((line, i) => g.fillText(line, left, 88 + i * 60, textWidth));
+      g.fillStyle = '#23354a';
+      g.font = bodyFont;
+      let y = bodyStart;
+      for (const lines of paragraphs) {
+        for (const line of lines) { g.fillText(line, left, y, textWidth); y += lineHeight; }
+        y += 12;
+      }
+      return canvas.toDataURL('image/png');
     }
 
     // ---------- Progress of pictures and clips ----------
     const altText = (text) => (text || '').replace(/[[\]\n()]/g, '');
     const keepPicture = async (dataURL) => (serverOwned() ? remote.upload(dataURL) : dataURL);
-    const STAGES = { waiting: 'Waiting for the model to be free', planning: 'Reading the pictures and planning the set', loading: 'Loading the model', reading: 'Reading the description', drawing: 'Drawing', finishing: 'Finishing' };
+    const STAGES = { waiting: 'Waiting for the model to be free', planning: 'Reading the pictures and planning the set', writing: 'Preparing readable text', loading: 'Loading the model', reading: 'Reading the description', drawing: 'Drawing', finishing: 'Finishing' };
     function progressBar(label) {
       const fill = h('i'); const name = h('span', { text: label }); const right = h('span'); const sub = h('div', { class: 'gen-sub', role: 'status' });
       const bar = h('div', { class: 'gen-bar uncounted', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);

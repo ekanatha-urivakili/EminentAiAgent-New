@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/remix"
 )
 
 const (
@@ -25,9 +27,11 @@ const (
 // imageGenerationPayload is what the /generate-image command sends.
 // Context is optional: the recent conversation, so the image can follow what was discussed.
 type imageGenerationPayload struct {
-	Model   string `json:"model,omitempty"`
-	Prompt  string `json:"prompt"`
-	Context string `json:"context,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Prompt     string `json:"prompt"`
+	Context    string `json:"context,omitempty"`
+	ChatModel  string `json:"chat_model,omitempty"`
+	RenderText bool   `json:"render_text,omitempty"` // the streaming client can render structured text as PNGs
 	// Image is a base64 PNG or JPEG to change as the prompt says. Width and Height give the size of the
 	// result, so that it keeps the shape of the photo without the gateway parsing the file.
 	Image  string `json:"image,omitempty"`
@@ -45,17 +49,10 @@ func buildImagePrompt(prompt, context string) string {
 	return "Context from the conversation:\n" + context + "\n\nImage to create:\n" + prompt
 }
 
-// handleImageGeneration runs one image job through the exclusive image lane and returns the PNG. A client
-// that accepts lines of JSON gets "progress" lines first, then "picture" and "done", or "error".
+// handleImageGeneration returns one image to binary clients, or streams a set to NDJSON clients.
 func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.requireOwner(w, r)
 	if !ok || !s.allowRate(w, r, "image:"+owner, 10) {
-		return
-	}
-	if s.images == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": image.ErrNotSetUp.Error(),
-		})
 		return
 	}
 	var payload imageGenerationPayload
@@ -98,19 +95,44 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 		source = raw
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), imageTimeout)
+	stream := wantsLines(r)
+	count, visualPrompt := 1, payload.Prompt
+	if stream {
+		count, visualPrompt = generatedPictureCount(payload.Prompt)
+		if count < 1 || count > maxGeneratedPictures {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ask for 1 to 6 images at a time"})
+			return
+		}
+		if payload.RenderText && len(source) == 0 && imageTextPattern.MatchString(payload.Prompt) {
+			s.handleTextPages(w, r, payload, count)
+			return
+		}
+	}
+	if s.images == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": image.ErrNotSetUp.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), imageTimeout*time.Duration(count))
 	defer cancel()
 	req := image.Request{
 		Model:  payload.Model,
-		Prompt: buildImagePrompt(payload.Prompt, payload.Context),
+		Prompt: buildImagePrompt(visualPrompt, payload.Context),
 		Width:  payload.Width, // the engine adapter bounds both
 		Height: payload.Height,
 		Source: source,
 	}
-	if wantsLines(r) {
+	if stream {
 		out := startLines(w)
 		defer out.close()
-		if err := s.images.Generate(ctx, []image.Request{req}, func(p image.Progress) {
+		reqs := make([]image.Request, count)
+		for i := range reqs {
+			reqs[i] = req
+			if count > 1 {
+				reqs[i].Prompt += fmt.Sprintf("\nCreate one standalone image, variation %d of %d. Use a distinct composition and a single panel.", i+1, count)
+			}
+		}
+		if err := s.images.Generate(ctx, reqs, func(p image.Progress) {
 			out.send(map[string]any{"progress": p})
 		}, out.picture); err != nil {
 			s.failLines(r, out, "image_generation_failed", err)
@@ -154,4 +176,35 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", mediaType)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(png)
+}
+
+func (s *Server) handleTextPages(w http.ResponseWriter, r *http.Request, payload imageGenerationPayload, count int) {
+	pages := owaspTextPages(payload.Prompt, count)
+	planner, ok := s.ollama.(remix.Model)
+	if pages == nil && !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "a chat model is required to prepare readable image text"})
+		return
+	}
+	model := payload.ChatModel
+	if model == "" {
+		model = s.cfg.DefaultModel
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), remixPlanTimeout)
+	defer cancel()
+	out := startLines(w)
+	defer out.close()
+	if pages == nil {
+		out.send(map[string]any{"progress": remixProgress{Stage: "writing", Percent: 1}})
+		var err error
+		pages, err = remix.MakeTextPages(ctx, planner, s.ctrl, model, buildImagePrompt(payload.Prompt, payload.Context), count)
+		if err != nil {
+			s.failLines(r, out, "image_text_failed", err)
+			return
+		}
+	}
+	notebook := notebookPattern.MatchString(payload.Prompt)
+	for i, page := range pages {
+		out.send(map[string]any{"text_page": page, "index": i, "notebook": notebook})
+	}
+	out.send(map[string]any{"done": true})
 }
