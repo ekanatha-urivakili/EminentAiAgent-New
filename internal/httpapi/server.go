@@ -137,7 +137,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Enforce Origin allow-list on mutating requests (CSRF defense for localhost).
 	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete {
 		if origin := strings.ToLower(strings.TrimRight(r.Header.Get("Origin"), "/")); origin != "" {
-			if _, ok := s.origins[origin]; !ok {
+			if !s.originAllowed(origin, r.Host) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "origin not allowed"})
 				return
 			}
@@ -147,6 +147,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mux.ServeHTTP(w, r)
+}
+
+// originAllowed accepts the page the request was sent to and the configured public URL. Cookies are
+// shared by every port on localhost, so another local site must not pass as this one.
+func (s *Server) originAllowed(origin, host string) bool {
+	if _, ok := s.origins[origin]; ok {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
 }
 
 func (s *Server) routes() {
@@ -174,6 +184,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/conversations", s.handleListConversations)
 	s.mux.HandleFunc("POST /api/conversations", s.handleCreateConversation)
+	s.mux.HandleFunc("GET /api/conversations/{id}", s.handleGetConversation)
 	s.mux.HandleFunc("DELETE /api/conversations/{id}", s.handleDeleteConversation)
 	s.mux.HandleFunc("GET /api/branches/{id}/messages", s.handleGetBranchMessages)
 	s.mux.HandleFunc("POST /api/branches/{id}/messages", s.handleAppendBranchMessage)

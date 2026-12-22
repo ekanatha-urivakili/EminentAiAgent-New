@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/mail"
@@ -12,22 +11,37 @@ import (
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/auth"
-	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/store"
 )
 
 const sessionCookieName = "eai_session"
 
-func (s *Server) currentUser(r *http.Request) (store.User, bool) {
-	if s.db == nil {
-		return store.User{}, false
+// requireDB writes 503 and returns false when the gateway runs without a database. "mode" tells the
+// web UI that this is the single-user setup, not an outage.
+func (s *Server) requireDB(w http.ResponseWriter) bool {
+	if s.db != nil {
+		return true
 	}
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable", "mode": "local"})
+	return false
+}
+
+// requireUser resolves the signed-in account. A database failure is reported as 503 and not as 401,
+// so a short outage does not look like an expired session.
+func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
 	c, err := r.Cookie(sessionCookieName)
-	if err != nil || strings.TrimSpace(c.Value) == "" {
+	if s.db == nil || err != nil || strings.TrimSpace(c.Value) == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return store.User{}, false
 	}
 	u, err := s.db.GetSessionUser(r.Context(), auth.HashToken(c.Value))
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
+		return store.User{}, false
+	}
 	if err != nil {
+		s.logger.Error("session_lookup_failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could not verify the session, try again shortly"})
 		return store.User{}, false
 	}
 	return u, true
@@ -39,12 +53,8 @@ func (s *Server) requireOwner(w http.ResponseWriter, r *http.Request) (string, b
 	if s.db == nil {
 		return "local", true
 	}
-	u, ok := s.currentUser(r)
-	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
-		return "", false
-	}
-	return u.ID.String(), true
+	u, ok := s.requireUser(w, r)
+	return u.ID.String(), ok
 }
 
 // allowRate applies a per-minute limit and writes the 429 response when it is exceeded.
@@ -92,29 +102,19 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires t
 }
 
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
-	if s.db == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+	if !s.requireDB(w) {
 		return
 	}
-	u, ok := s.currentUser(r)
-	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
-		return
+	if u, ok := s.requireUser(w, r); ok {
+		writeJSON(w, http.StatusOK, u)
 	}
-	writeJSON(w, http.StatusOK, u)
 }
 
 func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
-	if s.db == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+	if !s.requireDB(w) {
 		return
 	}
 	if !s.allowRate(w, r, "register:"+clientIP(r), 10) {
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
 		return
 	}
 	var req struct {
@@ -122,8 +122,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		Password   string `json:"password"`
 		SetupToken string `json:"setup_token,omitempty"`
 	}
-	if err := guardrails.DecodeStrictJSON(body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
 	email, ok := normalizeEmail(req.Email)
@@ -161,6 +160,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().Add(30 * 24 * time.Hour)
 	if err := s.db.CreateSession(r.Context(), tokHash, user.ID, exp); err != nil {
+		s.logger.Error("session_create_failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
 		return
 	}
@@ -177,24 +177,17 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
-	if s.db == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+	if !s.requireDB(w) {
 		return
 	}
 	if !s.allowRate(w, r, "login:"+clientIP(r), 20) {
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
 		return
 	}
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := guardrails.DecodeStrictJSON(body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
 
@@ -223,6 +216,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().Add(30 * 24 * time.Hour)
 	if err := s.db.CreateSession(r.Context(), tokHash, user.ID, exp); err != nil {
+		s.logger.Error("session_create_failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session creation failed"})
 		return
 	}
@@ -254,23 +248,16 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthForgotPassword(w http.ResponseWriter, r *http.Request) {
-	if s.db == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+	if !s.requireDB(w) {
 		return
 	}
 	if !s.allowRate(w, r, "forgot:"+clientIP(r), 5) {
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
-		return
-	}
 	var req struct {
 		Email string `json:"email"`
 	}
-	if err := guardrails.DecodeStrictJSON(body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
 
@@ -308,24 +295,17 @@ func (s *Server) sendPasswordReset(ctx context.Context, email string) error {
 }
 
 func (s *Server) handleAuthResetPassword(w http.ResponseWriter, r *http.Request) {
-	if s.db == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+	if !s.requireDB(w) {
 		return
 	}
 	if !s.allowRate(w, r, "reset:"+clientIP(r), 10) {
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
 		return
 	}
 	var req struct {
 		Token       string `json:"token"`
 		NewPassword string `json:"new_password"`
 	}
-	if err := guardrails.DecodeStrictJSON(body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
 	newHash, err := auth.HashPassword(req.NewPassword)
@@ -339,6 +319,7 @@ func (s *Server) handleAuthResetPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
+		s.logger.Error("password_reset_failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "password reset failed"})
 		return
 	}

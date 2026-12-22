@@ -160,7 +160,8 @@ func (d *DB) CreatePasswordReset(ctx context.Context, tokenHash []byte, userID u
 	return nil
 }
 
-// ConsumePasswordReset atomically consumes a reset token, updates the password hash, and revokes all user sessions.
+// ConsumePasswordReset atomically consumes a reset token, updates the password hash, and revokes all
+// user sessions and every other outstanding reset link.
 func (d *DB) ConsumePasswordReset(ctx context.Context, tokenHash []byte, newPasswordHash string) (uuid.UUID, error) {
 	tx, err := d.Pool.Begin(ctx)
 	if err != nil {
@@ -186,6 +187,9 @@ func (d *DB) ConsumePasswordReset(ctx context.Context, tokenHash []byte, newPass
 
 	if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, newPasswordHash, userID); err != nil {
 		return uuid.Nil, fmt.Errorf("update user password: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return uuid.Nil, fmt.Errorf("revoke other reset links: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return uuid.Nil, fmt.Errorf("revoke user sessions: %w", err)

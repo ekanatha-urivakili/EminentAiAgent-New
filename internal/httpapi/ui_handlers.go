@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -16,7 +14,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/eminentai/eminentai-local/internal/auth"
-	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/store"
 )
 
@@ -37,15 +34,6 @@ var allowedImageTypes = map[string]bool{
 	"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true,
 }
 
-// requireUser resolves the signed-in account for the account-scoped routes below.
-func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
-	u, ok := s.currentUser(r)
-	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
-	}
-	return u, ok
-}
-
 // parseUUIDPath reads a UUID path value and writes 400 when it is malformed.
 func parseUUIDPath(w http.ResponseWriter, r *http.Request, name, label string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(r.PathValue(name))
@@ -54,20 +42,6 @@ func parseUUIDPath(w http.ResponseWriter, r *http.Request, name, label string) (
 		return uuid.Nil, false
 	}
 	return id, true
-}
-
-// readJSONBody reads a bounded body and decodes it strictly. It writes the error response itself.
-func readJSONBody(w http.ResponseWriter, r *http.Request, limit int64, dst any) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large or unreadable"})
-		return false
-	}
-	if err := guardrails.DecodeStrictJSON(body, dst); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
-		return false
-	}
-	return true
 }
 
 // ---- Preferences and profile ----
@@ -80,8 +54,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	vals, err := s.db.GetSettings(r.Context(), u.ID)
 	if err != nil {
-		s.logger.Error("get_settings_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load settings"})
+		s.writeStoreError(w, err, "", "load settings")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": vals})
@@ -95,7 +68,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req map[string]json.RawMessage
-	if !readJSONBody(w, r, 2*maxSettingDocBytes, &req) {
+	if !decodeBody(w, r, 2*maxSettingDocBytes, &req) {
 		return
 	}
 	for key, raw := range req {
@@ -128,8 +101,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.db.PutSettings(r.Context(), u.ID, req); err != nil {
-		s.logger.Error("put_settings_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save settings"})
+		s.writeStoreError(w, err, "", "save settings")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
@@ -150,7 +122,7 @@ func (s *Server) handleMessageFeedback(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Value int `json:"value"`
 	}
-	if !readJSONBody(w, r, 1024, &req) {
+	if !decodeBody(w, r, 1024, &req) {
 		return
 	}
 	if req.Value < -1 || req.Value > 1 {
@@ -162,12 +134,8 @@ func (s *Server) handleMessageFeedback(w http.ResponseWriter, r *http.Request) {
 		v := int16(req.Value)
 		stored = &v
 	}
-	if err := s.db.SetMessageFeedback(r.Context(), u.ID, msgID, stored); errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "message not found"})
-		return
-	} else if err != nil {
-		s.logger.Error("set_feedback_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save feedback"})
+	if err := s.db.SetMessageFeedback(r.Context(), u.ID, msgID, stored); err != nil {
+		s.writeStoreError(w, err, "message not found", "save feedback")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"feedback": req.Value})
@@ -190,7 +158,7 @@ func (s *Server) handlePatchConversation(w http.ResponseWriter, r *http.Request)
 		Archived       *bool   `json:"archived"`
 		ActiveBranchID *string `json:"active_branch_id"`
 	}
-	if !readJSONBody(w, r, 4096, &req) {
+	if !decodeBody(w, r, 4096, &req) {
 		return
 	}
 	patch := store.ConversationPatch{Archived: req.Archived}
@@ -211,13 +179,8 @@ func (s *Server) handlePatchConversation(w http.ResponseWriter, r *http.Request)
 		patch.ActiveBranchID = &branchID
 	}
 	conv, err := s.db.UpdateConversation(r.Context(), u.ID, convID, patch)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "conversation or branch not found"})
-		return
-	}
 	if err != nil {
-		s.logger.Error("update_conversation_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update conversation"})
+		s.writeStoreError(w, err, "conversation or branch not found", "update conversation")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv})
@@ -236,7 +199,7 @@ func (s *Server) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		Data string `json:"data"`
 	}
 	// base64 grows input by 4/3; allow slack for the JSON wrapper and an optional data: prefix.
-	if !readJSONBody(w, r, maxUploadBytes*4/3+4096, &req) {
+	if !decodeBody(w, r, maxUploadBytes*4/3+4096, &req) {
 		return
 	}
 	payload := req.Data
@@ -264,8 +227,7 @@ func (s *Server) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.db.CreateUpload(r.Context(), u.ID, mediaType, raw)
 	if err != nil {
-		s.logger.Error("create_upload_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store image"})
+		s.writeStoreError(w, err, "", "store image")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -287,12 +249,8 @@ func (s *Server) handleGetUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	up, err := s.db.GetUpload(r.Context(), u.ID, id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
-		return
-	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load image"})
+		s.writeStoreError(w, err, "image not found", "load image")
 		return
 	}
 	writeImage(w, up)
@@ -360,7 +318,7 @@ func (s *Server) handleGetShareStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	createdAt, shared, err := s.db.GetShareCreatedAt(r.Context(), u.ID, convID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to read share status"})
+		s.writeStoreError(w, err, "", "read share status")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shared": shared, "created_at": createdAt})
@@ -378,12 +336,8 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conv, err := s.db.GetConversation(r.Context(), u.ID, convID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "conversation not found"})
-		return
-	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load conversation"})
+		s.writeStoreError(w, err, "conversation not found", "load conversation")
 		return
 	}
 	if conv.ActiveBranchID == nil {
@@ -392,7 +346,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	}
 	msgs, err := s.db.GetBranchPath(r.Context(), u.ID, *conv.ActiveBranchID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load messages"})
+		s.writeStoreError(w, err, "conversation not found", "load messages")
 		return
 	}
 	if len(msgs) == 0 {
@@ -422,8 +376,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	}
 	createdAt, err := s.db.ReplaceShare(r.Context(), u.ID, convID, hash, raw, candidates)
 	if err != nil {
-		s.logger.Error("create_share_failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create share"})
+		s.writeStoreError(w, err, "", "create share")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -444,7 +397,7 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.db.DeleteShare(r.Context(), u.ID, convID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to revoke share"})
+		s.writeStoreError(w, err, "", "revoke share")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
@@ -452,18 +405,17 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request) {
 
 // handleGetShared is public and read-only. The token is the only credential, and only its hash is stored.
 func (s *Server) handleGetShared(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDB(w) {
+		return
+	}
 	token := r.PathValue("token")
 	if token == "" || len(token) > 128 {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "shared conversation not found"})
 		return
 	}
 	raw, err := s.db.GetSharedSnapshot(r.Context(), auth.HashToken(token))
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "shared conversation not found"})
-		return
-	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load shared conversation"})
+		s.writeStoreError(w, err, "shared conversation not found", "load shared conversation")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -473,6 +425,9 @@ func (s *Server) handleGetShared(w http.ResponseWriter, r *http.Request) {
 
 // handleGetSharedUpload serves an image referenced by a live share, and nothing else.
 func (s *Server) handleGetSharedUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDB(w) {
+		return
+	}
 	token := r.PathValue("token")
 	if token == "" || len(token) > 128 {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
@@ -483,12 +438,8 @@ func (s *Server) handleGetSharedUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	up, err := s.db.GetSharedUpload(r.Context(), auth.HashToken(token), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
-		return
-	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load image"})
+		s.writeStoreError(w, err, "image not found", "load image")
 		return
 	}
 	writeImage(w, up)

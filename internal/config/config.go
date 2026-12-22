@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/rand"
 	"log/slog"
 	"net"
 	"net/url"
@@ -54,17 +55,10 @@ func Load() Config {
 	}
 
 	publicURL := strings.TrimRight(envOr("PUBLIC_URL", "http://127.0.0.1:5210"), "/")
-	origins := []string{
-		publicURL,
-		"http://127.0.0.1:5210",
-		"http://localhost:5210",
-		"http://127.0.0.1:5310",
-		"http://localhost:5310",
-		"http://127.0.0.1:8080",
-		"http://localhost:8080",
-	}
+	// The gateway also accepts the origin a request was addressed to, so no other port is listed.
+	origins := []string{publicURL}
 	if u, err := url.Parse(publicURL); err == nil && u.Port() != "" {
-		origins = append(origins, "http://localhost:"+u.Port())
+		origins = append(origins, "http://127.0.0.1:"+u.Port(), "http://localhost:"+u.Port())
 	}
 
 	return Config{
@@ -78,7 +72,7 @@ func Load() Config {
 		SMTPHost:          envOr("SMTP_HOST", "mailpit"),
 		SMTPPort:          envOr("SMTP_PORT", "1025"),
 		SMTPFrom:          envOr("SMTP_FROM", "no-reply@eminentai.local"),
-		SetupToken:        secretOrEnv("SETUP_TOKEN_FILE", "SETUP_TOKEN"),
+		SetupToken:        setupToken(),
 		MaxQueueDepth:     8,
 		MaxStreamDuration: 10 * time.Minute,
 		HeartbeatInterval: 15 * time.Second,
@@ -88,6 +82,17 @@ func Load() Config {
 		AllowedOrigins:    origins,
 		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
 	}
+}
+
+// setupToken fails closed: when a token file is configured but yields nothing, first-admin setup is
+// locked with a random token instead of being open to anyone.
+func setupToken() string {
+	token := secretOrEnv("SETUP_TOKEN_FILE", "SETUP_TOKEN")
+	if token == "" && strings.TrimSpace(os.Getenv("SETUP_TOKEN_FILE")) != "" {
+		slog.Error("setup_token_missing", "detail", "SETUP_TOKEN_FILE is set but has no usable token; first admin setup is locked")
+		return rand.Text()
+	}
+	return token
 }
 
 func envOr(key, fallback string) string {

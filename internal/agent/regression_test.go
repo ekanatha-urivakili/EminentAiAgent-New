@@ -82,3 +82,19 @@ func TestRun_LoopDetectorIgnoresFormattingAndToolErrorsAreBounded(t *testing.T) 
 		t.Fatalf("external error text must be bounded and wrapped, got %d bytes", len(res))
 	}
 }
+
+func TestRun_CancelDuringModelStepIsReportedAsCancelled(t *testing.T) {
+	started := make(chan struct{})
+	model := func(ctx context.Context, _ *RunSnapshot, _ []StepRecord) (StepProposal, error) {
+		close(started)
+		<-ctx.Done()
+		return StepProposal{}, ctx.Err()
+	}
+	r := StartRun("g", 5, admission.NewController(2), model, nil, nil)
+	<-started
+	r.Cancel()
+	r.Wait()
+	if s := r.Snapshot(); s.State != StateHalted || s.HaltReason != "cancelled" {
+		t.Fatalf("state=%s reason=%q", s.State, s.HaltReason)
+	}
+}

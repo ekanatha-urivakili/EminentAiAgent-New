@@ -16,6 +16,12 @@ for name in bridge_token mcp_token data_key pg_password redis_password; do
 done
 
 if [ ! -f ".env" ]; then
-  sed "s|^WORKSPACE_ROOT=.*|WORKSPACE_ROOT=$(pwd)|" .env.example > .env
+  # Copied line by line because a path may contain characters that are special to sed.
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      WORKSPACE_ROOT=*) printf 'WORKSPACE_ROOT=%s\n' "$(pwd)" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done < .env.example > .env
   echo "Created .env. Agents can access WORKSPACE_ROOT=$(pwd); change it to work on another project."
 fi

@@ -8,12 +8,27 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
 	ErrNotFound         = errors.New("record not found")
 	ErrRevisionConflict = errors.New("branch revision conflict")
+	ErrInvalidText      = errors.New("text contains characters that cannot be stored")
 )
+
+// wrapErr adds the operation name, and reports text PostgreSQL cannot represent (such as a NUL
+// character) as ErrInvalidText so callers can treat it as bad input rather than an outage.
+func wrapErr(op string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code == "22021" || pgErr.Code == "22P05") {
+		return fmt.Errorf("%s: %w", op, ErrInvalidText)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+// uploadIDPattern matches the image references that the chat composer writes into messages.
+const uploadIDPattern = `/api/uploads/([0-9A-Fa-f-]{36})`
 
 type Conversation struct {
 	ID             uuid.UUID  `json:"id"`
@@ -81,7 +96,7 @@ func (d *DB) CreateConversation(ctx context.Context, userID uuid.UUID, title str
 		&conv.ID, &conv.UserID, &conv.Title, &conv.Archived, &conv.ActiveBranchID, &conv.CreatedAt, &conv.UpdatedAt,
 	)
 	if err != nil {
-		return Conversation{}, Branch{}, fmt.Errorf("insert conversation: %w", err)
+		return Conversation{}, Branch{}, wrapErr("insert conversation", err)
 	}
 
 	var br Branch
@@ -102,9 +117,13 @@ func (d *DB) CreateConversation(ctx context.Context, userID uuid.UUID, title str
 	return conv, br, nil
 }
 
-// ListConversations lists owner-scoped conversations with optional archive and title substring filters.
-func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived bool, titleFilter string, limit int) ([]Conversation, error) {
-	if limit <= 0 || limit > 200 {
+// MaxConversationPage is the largest page ListConversations returns.
+const MaxConversationPage = 200
+
+// ListConversations returns one page of owner-scoped conversations, most recently active first, with
+// optional archive and title substring filters.
+func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived bool, titleFilter string, limit, offset int) ([]Conversation, error) {
+	if limit <= 0 || limit > MaxConversationPage {
 		limit = 50
 	}
 	rows, err := d.Pool.Query(ctx, `
@@ -113,11 +132,11 @@ func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived b
 		 WHERE user_id = $1
 		   AND archived = $2
 		   AND ($3 = '' OR strpos(lower(title), lower($3)) > 0)
-		 ORDER BY updated_at DESC
-		 LIMIT $4
-	`, userID, archived, titleFilter, limit)
+		 ORDER BY updated_at DESC, id DESC
+		 LIMIT $4 OFFSET $5
+	`, userID, archived, titleFilter, limit, max(offset, 0))
 	if err != nil {
-		return nil, fmt.Errorf("list conversations: %w", err)
+		return nil, wrapErr("list conversations", err)
 	}
 	defer rows.Close()
 
@@ -129,17 +148,53 @@ func (d *DB) ListConversations(ctx context.Context, userID uuid.UUID, archived b
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, wrapErr("list conversations", err)
+	}
+	return out, nil
 }
 
-// DeleteConversation removes an owner-scoped conversation (cascading branches & messages).
+// DeleteConversation removes an owner-scoped conversation (cascading branches, messages and shares)
+// together with its images, unless another of the owner's conversations or shares still uses them.
 func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) error {
-	tag, err := d.Pool.Exec(ctx, `DELETE FROM conversations WHERE id = $1 AND user_id = $2`, convID, userID)
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin delete conversation: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var uploadIDs []string
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(DISTINCT lower(ref[1])), '{}')
+		  FROM messages m
+		  JOIN conversations c ON c.id = m.conversation_id
+		 CROSS JOIN LATERAL regexp_matches(m.content, $3, 'g') AS ref
+		 WHERE c.id = $1 AND c.user_id = $2
+	`, convID, userID, uploadIDPattern).Scan(&uploadIDs)
+	if err != nil {
+		return fmt.Errorf("find conversation images: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM conversations WHERE id = $1 AND user_id = $2`, convID, userID)
 	if err != nil {
 		return fmt.Errorf("delete conversation: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	if len(uploadIDs) > 0 {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM uploads u
+			 WHERE u.user_id = $1 AND u.id::text = ANY($2::text[])
+			   AND NOT EXISTS (
+			         SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+			          WHERE c.user_id = $1 AND strpos(lower(m.content), u.id::text) > 0)
+			   AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND u.id = ANY(s.upload_ids))
+		`, userID, uploadIDs); err != nil {
+			return fmt.Errorf("delete conversation images: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete conversation: %w", err)
 	}
 	return nil
 }
@@ -243,7 +298,7 @@ func (d *DB) AppendMessage(ctx context.Context, userID, branchID uuid.UUID, expe
 		&msg.Thinking, &msg.Model, &msg.Intent, &msg.RouteSource, &msg.Status, &msg.CreatedAt,
 	)
 	if err != nil {
-		return Message{}, 0, fmt.Errorf("insert message: %w", err)
+		return Message{}, 0, wrapErr("insert message", err)
 	}
 
 	newRev := curRev + 1
@@ -291,7 +346,7 @@ func (d *DB) ForkBranch(ctx context.Context, userID, sourceBranchID, sourceMessa
 		&br.ID, &br.ConversationID, &br.Name, &br.HeadMessageID, &br.Revision, &br.CreatedAt,
 	)
 	if err != nil {
-		return Branch{}, fmt.Errorf("insert forked branch: %w", err)
+		return Branch{}, wrapErr("insert forked branch", err)
 	}
 	return br, nil
 }
@@ -312,7 +367,7 @@ func (d *DB) SearchMessages(ctx context.Context, userID uuid.UUID, query string,
 		 LIMIT $3
 	`, userID, query, limit)
 	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
+		return nil, wrapErr("search messages", err)
 	}
 	defer rows.Close()
 
@@ -327,5 +382,8 @@ func (d *DB) SearchMessages(ctx context.Context, userID uuid.UUID, query string,
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, wrapErr("search messages", err)
+	}
+	return out, nil
 }

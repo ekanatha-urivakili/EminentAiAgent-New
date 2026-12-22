@@ -221,6 +221,10 @@ func (r *Run) loop(ctx context.Context) {
 
 		// 1. Acquire GPU lane ONLY for the LLM reasoning call, then release BEFORE policy/approval/tool I/O!
 		proposal, stepDur, err := r.runModelStep(ctx)
+		if ctx.Err() != nil {
+			r.halt("cancelled")
+			return
+		}
 		if err != nil {
 			r.halt(fmt.Sprintf("model step failed: %v", err))
 			return

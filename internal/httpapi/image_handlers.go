@@ -3,12 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
 )
@@ -16,6 +16,7 @@ import (
 const (
 	maxImagePromptBytes  = 4 << 10 // the request asks for an image; long text is trimmed, not sent
 	maxImageContextBytes = 8 << 10 // recent chat turns sent along for context
+	maxImageBodyBytes    = 1 << 20 // well above both limits, so long context is trimmed and not refused
 	imageTimeout         = 6 * time.Minute
 )
 
@@ -48,14 +49,8 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxImagePromptBytes+maxImageContextBytes+1024))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
-		return
-	}
 	var payload imageGenerationPayload
-	if err := guardrails.DecodeStrictJSON(body, &payload); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, maxImageBodyBytes, &payload) {
 		return
 	}
 	if strings.TrimSpace(payload.Prompt) == "" {
@@ -91,13 +86,22 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Error("image_generation_failed", "error", err)
 		status := http.StatusBadGateway
-		if errors.Is(err, context.DeadlineExceeded) {
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
 			status = http.StatusGatewayTimeout
+		case errors.Is(err, admission.ErrQueueFull):
+			status = http.StatusServiceUnavailable
 		}
 		writeJSON(w, status, map[string]string{"error": "image generation failed: " + err.Error()})
 		return
 	}
-	w.Header().Set("Content-Type", http.DetectContentType(png))
+	mediaType, ok := detectImageType(png)
+	if !ok {
+		s.logger.Error("image_generation_failed", "error", "backend returned "+mediaType)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "image generation failed: the backend did not return an image"})
+		return
+	}
+	w.Header().Set("Content-Type", mediaType)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(png)
 }

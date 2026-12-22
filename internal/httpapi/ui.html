@@ -609,7 +609,7 @@
       <label class="sb-search">
         <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-search"/></svg>
         <span class="sr-only">Search chats</span>
-        <input id="searchInput" type="search" placeholder="Search chats" autocomplete="off" />
+        <input id="searchInput" type="search" aria-label="Search chats" placeholder="Search chats" autocomplete="off" />
       </label>
       <div class="sb-nav" role="group" aria-label="Sections">
         <button type="button" id="navChats" aria-pressed="true">Chats</button>
@@ -663,7 +663,7 @@
               <button class="icon-btn" id="attachBtn" type="button" aria-label="Attach images" title="Attach images"><svg class="ic" viewBox="0 0 24 24"><use href="#i-clip"/></svg></button>
               <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
               <label class="sr-only" for="prompt">Message EminentAI</label>
-              <textarea id="prompt" rows="1" placeholder="Message EminentAI — or /generate-image a red fox in snow"></textarea>
+              <textarea id="prompt" rows="1" aria-label="Message" placeholder="Message EminentAI — or /generate-image a red fox in snow"></textarea>
               <button class="icon-btn toggle-think" id="thinkBtn" type="button" aria-pressed="false" aria-label="Deep think" title="Deep think: slower, reasons first"><svg class="ic" viewBox="0 0 24 24"><use href="#i-bulb"/></svg></button>
               <button class="send" id="sendBtn" type="submit" aria-label="Send message" title="Send"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
               <button class="send stop" id="stopBtn" type="button" aria-label="Stop generating" title="Stop" hidden><svg class="ic fill" viewBox="0 0 24 24"><use href="#i-stop"/></svg></button>
@@ -932,7 +932,7 @@
     // ---------- Local preference cache (applies the theme before the server answers) ----------
     const LS = {
       get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-      set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage full or disabled */ } },
+      set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; /* storage full or disabled */ } },
       del(k) { try { localStorage.removeItem(k); } catch (_) { /* ignore */ } },
     };
     const DEFAULT_PREFS = { theme: 'system', accent: 'blue', font_size: 'medium', default_model: '', send_on_enter: true, expand_thinking: false };
@@ -952,6 +952,8 @@
       revision: 0,             // remote branch revision of the open conversation (0 = unknown)
       busy: false,
       stream: null,
+      liveNode: null,          // the reply being generated; kept in place when the thread re-renders
+      openSeq: 0,
       pending: [],             // composer attachments: {id, name, src, ref, status}
       think: false,
       view: 'chat',
@@ -1032,7 +1034,7 @@
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         if (resp.status === 401 && !path.startsWith('/api/auth/') && state.mode === 'remote') showAuth();
-        throw Object.assign(new Error(data.error || `HTTP ${resp.status}`), { status: resp.status });
+        throw Object.assign(new Error(data.error || `HTTP ${resp.status}`), { status: resp.status, mode: data.mode });
       }
       return data;
     }
@@ -1040,8 +1042,15 @@
     // ---------- Storage: server when signed in, browser storage otherwise ----------
     const remote = {
       async list(archived) {
-        return (await api('/api/conversations?archived=' + (archived ? 'true' : 'false'))).conversations || [];
+        const size = 200; // the server's largest page
+        const all = new Map(); // keyed by id: a chat that becomes active meanwhile can shift between pages
+        for (let offset = 0; ; offset += size) {
+          const page = (await api(`/api/conversations?archived=${archived ? 'true' : 'false'}&limit=${size}&offset=${offset}`)).conversations || [];
+          for (const c of page) all.set(c.id, c);
+          if (page.length < size) return [...all.values()];
+        }
       },
+      async get(id) { return (await api(`/api/conversations/${id}`)).conversation; },
       async create() {
         return (await api('/api/conversations', 'POST', { title: '' })).conversation;
       },
@@ -1084,10 +1093,13 @@
         LS.set(this.key(id), []);
         return conv;
       },
+      async get(id) { return this.all().find((c) => c.id === id); },
       async messages(conv) { return LS.get(this.key(conv.id), []); },
       async append(conv, role, content, extra = {}) {
         const msg = { id: uuid(), role, content, thinking: extra.thinking || null, feedback: null, created_at: new Date().toISOString() };
-        LS.set(this.key(conv.id), [...LS.get(this.key(conv.id), []), msg]);
+        if (!LS.set(this.key(conv.id), [...LS.get(this.key(conv.id), []), msg])) {
+          throw new Error('browser storage is full. Delete old chats or images and try again.');
+        }
         this.touch(conv);
         return msg;
       },
@@ -1400,7 +1412,7 @@
         const node = messageView(m, { regenerable: m === lastAssistant && !state.busy });
         return node;
       });
-      thread.replaceChildren(...nodes);
+      thread.replaceChildren(...nodes, ...(state.liveNode ? [state.liveNode] : []));
       show($('empty'), state.messages.length === 0 && !state.busy);
       updateShareButton();
       if (!keepScroll) scrollToEnd(true);
@@ -1461,22 +1473,32 @@
 
     async function refreshConvs() {
       try {
-        state.convs = await S().list(state.showArchived);
+        const active = state.active;
+        // Keep the open chat's object: it carries the current branch after a regenerate.
+        state.convs = (await S().list(state.showArchived)).map((c) => (active && c.id === active.id ? Object.assign(active, c) : c));
       } catch (err) { toast('Could not load chats: ' + err.message); }
       renderSidebar();
     }
 
     async function openConv(id) {
-      const conv = state.convs.find((c) => c.id === id);
-      if (!conv) return;
+      if (state.busy) { toast('Wait for the reply to finish, or press stop.'); return; }
       closeMenu();
+      const seq = ++state.openSeq; // only the latest click may fill the thread
+      let conv; let messages;
+      try {
+        conv = state.convs.find((c) => c.id === id) || await S().get(id); // a search hit may be archived
+        if (!conv) throw new Error('it no longer exists');
+        messages = await S().messages(conv);
+      } catch (err) {
+        if (seq === state.openSeq) toast('Could not open chat: ' + err.message);
+        return;
+      }
+      if (seq !== state.openSeq || state.busy) return;
       state.active = conv;
+      state.messages = messages;
       state.revision = 0;
       state.pending = []; renderAttachments();
       setView('chat');
-      try {
-        state.messages = await S().messages(conv);
-      } catch (err) { toast('Could not open chat: ' + err.message); state.messages = []; }
       renderThread();
       renderSidebar();
       closeDrawer();
@@ -1485,6 +1507,7 @@
 
     function newChat() {
       if (state.busy) { toast('Wait for the reply to finish, or press stop.'); return; }
+      state.openSeq++;
       state.active = null;
       state.messages = [];
       state.revision = 0;
@@ -1567,6 +1590,7 @@
       dlg.addEventListener('close', () => { form.onsubmit = null; }, { once: true });
     }
     function confirmDelete(c) {
+      if (state.busy && state.active && state.active.id === c.id) { toast('Wait for the reply to finish, or press stop.'); return; }
       const dlg = $('confirmDlg');
       $('confirmText').textContent = `“${c.title || DEFAULT_TITLE}” and its messages will be removed. This cannot be undone.`;
       dlg.showModal();
@@ -1760,7 +1784,8 @@
     // The text sent to the model: image markdown becomes a short placeholder.
     const IMG_MD_RE = /!\[([^\]\n]*)\]\((data:[^)\s]*|\/api\/(?:uploads|shared)\/[^)\s]*)\)/g;
     const plainForModel = (m) => (m.content || '').replace(IMG_MD_RE, (_, alt) => `[image: ${alt || 'image'}]`);
-    const HISTORY_BUDGET = 96 * 1024;
+    const HISTORY_BUDGET = 96 * 1024; // bytes, because the server's 128 KiB limit counts bytes
+    const byteLength = (text) => new TextEncoder().encode(text).length;
 
     async function imageDataFor(msg) {
       const out = [];
@@ -1787,8 +1812,9 @@
       for (let i = history.length - 1; i >= 0; i--) {
         const text = plainForModel(history[i]);
         if (!text.trim() && history[i].role !== 'user') continue;
-        if (text.length > budget) break;
-        budget -= text.length;
+        const size = byteLength(text);
+        if (size > budget && picked.length) break; // the newest message always goes along
+        budget -= size;
         picked.unshift({ idx: i, role: history[i].role, content: text });
       }
       const lastUser = history.length && history[history.length - 1].role === 'user' ? history.length - 1 : -1;
@@ -1819,6 +1845,8 @@
       promptEl.value = ''; autosize();
       const sent = state.pending;
       state.pending = []; renderAttachments();
+      setBusy(true); // from here on, so a second send or a chat switch cannot interleave
+      let userMsg = null;
       try {
         const conv = await ensureConversation(text);
         if (isUntitled(conv.title)) {
@@ -1827,12 +1855,14 @@
           conv.title = title;
           renderSidebar();
         }
-        const userMsg = await S().append(conv, 'user', content);
+        userMsg = await S().append(conv, 'user', content);
         state.messages = [...state.messages, userMsg];
         renderThread();
         await streamAssistant(conv);
       } catch (err) {
+        setBusy(false);
         toast('Could not send: ' + err.message);
+        if (userMsg) { renderThread(); return; } // already saved, so do not offer it for sending again
         promptEl.value = text;
         state.pending = sent; renderAttachments();
         autosize(); updateSendEnabled();
@@ -1852,6 +1882,7 @@
     async function streamAssistant(conv) {
       const payload = await buildPayload();
       const ph = placeholderNode();
+      state.liveNode = ph.node;
       $('thread').append(ph.node);
       scrollToEnd(true);
       show($('empty'), false);
@@ -1876,16 +1907,18 @@
         if (done) return;
         done = true;
         if (es) es.close();
+        cancelAnimationFrame(frame);
         state.stream = null;
-        setBusy(false);
+        state.liveNode = null;
         if (outcome === 'error') {
+          setBusy(false);
           ph.node.classList.remove('streaming');
           ph.content.replaceChildren(h('div', { class: 'msg-err' }, h('span', { text: errText || 'The reply failed.' }),
             h('button', { class: 'btn', type: 'button', on: { click: retryLast } }, icon('refresh', 'ic sm'), h('span', { text: 'Try again' }))));
           updateSendEnabled();
           return;
         }
-        if (!text.trim()) { ph.node.remove(); renderThread(); return; }
+        if (!text.trim()) { setBusy(false); renderThread(); return; }
         try {
           const saved = await S().append(conv, 'assistant', text, { thinking });
           state.messages = [...state.messages, saved];
@@ -1893,8 +1926,8 @@
           toast('Reply shown but not saved: ' + err.message);
           state.messages = [...state.messages, { id: uuid(), role: 'assistant', content: text, thinking, feedback: null }];
         }
+        setBusy(false); // only once the reply is saved, or the next message would race it
         renderThread(true);
-        updateSendEnabled();
       };
 
       let start;
@@ -1959,12 +1992,13 @@
       for (let i = idx - 1; i >= 0; i--) if (state.messages[i].role === 'user') { userIdx = i; break; }
       if (userIdx < 0) { toast('Nothing to regenerate from.'); return; }
       const conv = state.active;
+      setBusy(true);
       try {
         await S().truncateAfter(conv, state.messages[userIdx].id);
         state.messages = state.messages.slice(0, userIdx + 1);
         renderThread();
         await streamAssistant(conv);
-      } catch (err) { toast('Could not regenerate: ' + err.message); }
+      } catch (err) { setBusy(false); renderThread(true); toast('Could not regenerate: ' + err.message); }
     }
 
     // ---------- Image generation (/generate-image) ----------
@@ -1984,6 +2018,7 @@
       renderThread();
       const ph = placeholderNode('Generating image');
       ph.content.replaceChildren(h('span', { class: 'muted', text: 'Generating image… this can take a minute on local hardware.' }));
+      state.liveNode = ph.node;
       $('thread').append(ph.node);
       scrollToEnd(true);
       const recent = state.messages.slice(-4).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${plainForModel(m)}`).join('\n').slice(-6000);
@@ -2003,9 +2038,9 @@
         const saved = await S().append(conv, 'assistant', `![${prompt.replace(/[[\]\n()]/g, '')}](${ref})`);
         state.messages = [...state.messages, saved];
       } catch (err) {
-        ph.node.remove();
         toast('Image failed: ' + err.message);
       } finally {
+        state.liveNode = null;
         setBusy(false);
         renderThread();
       }
@@ -2046,6 +2081,7 @@
     $('searchInput').addEventListener('input', () => {
       renderSidebar();
       clearTimeout(searchTimer);
+      state.searchSeq++; // drop results still in flight for the previous text
       const q = $('searchInput').value.trim();
       if (q.length < 3) return;
       searchTimer = setTimeout(() => runMessageSearch(q), 260);
@@ -2377,7 +2413,7 @@
         try {
           await api('/api/auth/forgot-password', 'POST', { email: email.toLowerCase() });
           // The server answers the same way whether or not the account exists.
-          setMsg($('forgotMsg'), 'If an account exists for that email, a reset link is on its way. Check your inbox.', 'ok');
+          setMsg($('forgotMsg'), 'If an account exists for that email, a reset link is on its way. This server delivers mail to its local Mailpit inbox.', 'ok');
         } catch (err) {
           setMsg($('forgotMsg'), err.message, 'error');
         }
@@ -2412,6 +2448,7 @@
       show($('authScreen'), false);
       show($('app'), false);
       show($('sharedView'), true);
+      state.mode = 'shared';
       document.title = 'Shared chat · EminentAI Local';
       try {
         const data = await (await fetch('/api/shared/' + encodeURIComponent(token), { credentials: 'omit' })).json();
@@ -2449,14 +2486,15 @@
       checkHealth();
       setInterval(checkHealth, 30000);
       const share = location.hash.startsWith('#share=') ? location.hash.slice(7) : '';
-      if (share) { history.replaceState(null, '', location.pathname); return showSharedView(decodeURIComponent(share)); }
+      if (share) { history.replaceState(null, '', location.pathname); return showSharedView(share); }
       if (resetToken) { show($('authScreen'), true); show($('app'), false); showView('reset'); return; }
       try {
         const me = await api('/api/auth/me');
         enterApp(me);
       } catch (err) {
-        if (err.status === 503) enterApp({});   // no database: single-user, browser-storage mode
-        else showAuth();
+        if (err.mode === 'local') { enterApp({}); return; } // no database: single-user, browser-storage mode
+        showAuth();
+        if (err.status !== 401) setMsg($('loginMsg'), 'The server is not available right now. Try again shortly.', 'error');
       }
     }
     boot();

@@ -54,9 +54,6 @@ func main() {
 			logger.Error("postgres_migrate_failed", "error", err)
 			os.Exit(1)
 		}
-		if err := db.PurgeExpiredAuth(openCtx); err != nil {
-			logger.Warn("auth_purge_failed", "error", err)
-		}
 		cancel()
 		defer db.Close()
 		logger.Info("postgres_ready_and_migrated")
@@ -106,6 +103,10 @@ func main() {
 		}
 	}()
 
+	if db != nil {
+		go purgeExpiredAuth(ctx, db, logger)
+	}
+
 	<-ctx.Done()
 	logger.Info("gateway_shutting_down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -113,6 +114,24 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("gateway_shutdown_error", "error", err)
 		os.Exit(1)
+	}
+}
+
+// purgeExpiredAuth removes dead sessions and reset links at startup and then hourly.
+func purgeExpiredAuth(ctx context.Context, db *store.DB, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		purgeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := db.PurgeExpiredAuth(purgeCtx); err != nil && ctx.Err() == nil {
+			logger.Warn("auth_purge_failed", "error", err)
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

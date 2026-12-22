@@ -1,0 +1,9 @@
+# Opt-in: publishes the Mailpit inbox on loopback so you can open password-reset links.
+#   docker compose -f compose.yaml -f compose.mailpit-ui.yaml up -d
+# The inbox has no login and holds live reset links. Run "docker compose up -d" to close it again.
+services:
+  mailpit:
+    networks:
+      - edge
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-18025}:8025"

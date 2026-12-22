@@ -1,12 +1,10 @@
 package httpapi
 
 import (
-	"io"
 	"net/http"
 	"runtime"
 
 	"github.com/eminentai/eminentai-local/internal/connectors"
-	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/jobs"
 )
 
@@ -17,17 +15,14 @@ func (s *Server) handleConnectorsCatalog(w http.ResponseWriter, _ *http.Request)
 }
 
 func (s *Server) handleJobScore(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+	if _, ok := s.requireOwner(w, r); !ok {
 		return
 	}
 	var req struct {
 		Criteria jobs.Criteria `json:"criteria"`
 		Listing  jobs.Listing  `json:"listing"`
 	}
-	if err := guardrails.DecodeStrictJSON(body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
+	if !decodeBody(w, r, 64<<10, &req) {
 		return
 	}
 	writeJSON(w, http.StatusOK, jobs.ScoreListing(req.Criteria, req.Listing))

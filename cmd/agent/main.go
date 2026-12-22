@@ -9,6 +9,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strconv"
@@ -81,7 +82,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	lines := readLines()
+	lines := readLines(os.Stdin)
 	asked := ""
 	tick := time.NewTicker(150 * time.Millisecond)
 	defer tick.Stop()
@@ -106,6 +107,7 @@ func run() error {
 				continue
 			}
 			asked = p.StepID
+			discardTyped(lines) // an answer typed for an earlier prompt must not approve this action
 			fmt.Fprintf(os.Stderr, "\nApprove %s?\n%s\nReason: %s\n[y/N] ", p.Tool, printable(string(p.Args)), p.Reason)
 			answer := "" // a closed stdin counts as a rejection
 			select {
@@ -124,16 +126,30 @@ func run() error {
 	}
 }
 
-func readLines() <-chan string {
-	ch := make(chan string)
+// readLines delivers lines from r as they are typed. It keeps only the latest unread line instead
+// of blocking, so everything typed before a prompt is already in the channel for discardTyped.
+func readLines(r io.Reader) <-chan string {
+	ch := make(chan string, 1)
 	go func() {
 		defer close(ch)
-		sc := bufio.NewScanner(os.Stdin)
+		sc := bufio.NewScanner(r)
 		for sc.Scan() {
+			select {
+			case <-ch:
+			default:
+			}
 			ch <- sc.Text()
 		}
 	}()
 	return ch
+}
+
+// discardTyped drops a line that was entered before the current prompt was shown.
+func discardTyped(lines <-chan string) {
+	select {
+	case <-lines:
+	default:
+	}
 }
 
 // printable neutralizes terminal escape sequences, so model output cannot disguise what an

@@ -31,12 +31,11 @@ services:
       SMTP_HOST: "mailpit"
       SMTP_PORT: "1025"
       PUBLIC_URL: "http://127.0.0.1:${GATEWAY_PORT:-5210}"
+      SETUP_TOKEN: "${SETUP_TOKEN:-}"
+      IMAGE_BACKEND_URL: "${IMAGE_BACKEND_URL:-}"
       FILES_DIR: "/data/files"
       TZ: "${TZ:-Europe/London}"
-    secrets:
-      - bridge_token
-      - mcp_token
-      - data_key
+    secrets: # only what the gateway reads; it does not call the host bridge or MCP runner yet
       - pg_password
       - redis_password
     volumes:

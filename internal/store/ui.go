@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,14 +39,15 @@ func (d *DB) PutSettings(ctx context.Context, userID uuid.UUID, values map[strin
 		return fmt.Errorf("begin put settings: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for key, raw := range values {
+	// A fixed order keeps two concurrent saves from locking the same rows in opposite order.
+	for _, key := range slices.Sorted(maps.Keys(values)) {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO settings (user_id, key, value_json)
 			VALUES ($1, $2, $3::jsonb)
 			ON CONFLICT (user_id, key)
 			DO UPDATE SET value_json = EXCLUDED.value_json, revision = settings.revision + 1
-		`, userID, key, string(raw)); err != nil {
-			return fmt.Errorf("upsert setting %q: %w", key, err)
+		`, userID, key, string(values[key])); err != nil {
+			return wrapErr("upsert setting "+key, err)
 		}
 	}
 	return tx.Commit(ctx)
@@ -94,7 +97,7 @@ func (d *DB) UpdateConversation(ctx context.Context, userID, convID uuid.UUID, p
 		return Conversation{}, ErrNotFound
 	}
 	if err != nil {
-		return Conversation{}, fmt.Errorf("update conversation: %w", err)
+		return Conversation{}, wrapErr("update conversation", err)
 	}
 	return c, nil
 }
