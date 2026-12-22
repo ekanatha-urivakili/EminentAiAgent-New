@@ -1,6 +1,8 @@
 # Instagram Carousel Studio
 
-Open **+ → Instagram carousel** in EminentAI or visit `http://localhost:5210/carousel`.
+Open **+ → Instagram carousel** or **Settings → Carousel Studio** in EminentAI, or visit `http://localhost:5210/carousel`.
+
+If that address shows `404 page not found`, the running gateway was built before this page existed. Rebuild it with `docker compose up -d --build gateway`.
 
 1. For original content, choose **My brief or source notes**, select a local Ollama model and choose 2–6 slides. In the brief, specify the topic, audience, language and the facts or examples to include. For a social post you have already found, paste your notes and add its reference link.
 2. Choose **Generate draft** or start with blank slides. Edit titles and body text in the slide editor.
