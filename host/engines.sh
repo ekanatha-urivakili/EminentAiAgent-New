@@ -7,24 +7,26 @@ cd "$(dirname "$0")/.."
 
 usage() {
   cat <<'USAGE'
-Usage: bash host/engines.sh [flux] [z-image] [voice] [bridge]
+Usage: bash host/engines.sh [flux] [z-image] [voice] [video] [bridge]
 
   flux      FLUX.2 Klein 4B images        about 5.3 GB
   z-image   Z-Image Turbo images          about 6.7 GB
   voice     Whisper small, voice input    about 0.2 GB
+  video     Wan 2.1 1.3B, 5 second clips, about 6.5 GB (not part of "all")
   bridge    only rebuild the host bridge, no downloads
 
-With no arguments it sets up all of them, about 9.7 GB (the two image models share a 2.5 GB file).
+With no arguments it sets up images and voice, about 9.7 GB (the two image models share a 2.5 GB file).
 USAGE
 }
 
-want_flux=0 want_z=0 want_voice=0
+want_flux=0 want_z=0 want_voice=0 want_video=0
 [ $# -eq 0 ] && want_flux=1 want_z=1 want_voice=1
 for arg in "$@"; do
   case "$arg" in
     flux) want_flux=1 ;;
     z-image) want_z=1 ;;
     voice) want_voice=1 ;;
+    video) want_video=1 ;;
     bridge) ;;
     -h|--help) usage; exit 0 ;;
     *) echo "[ERROR] Unknown option: $arg" >&2; usage >&2; exit 1 ;;
@@ -38,7 +40,7 @@ fi
 
 HOME_DIR="${ENGINE_HOME:-$HOME/Library/Application Support/EminentAI}"
 MODELS="$HOME_DIR/models"
-mkdir -p "$HOME_DIR/bin" "$MODELS/diffusion_models" "$MODELS/text_encoders" "$MODELS/vae" "$MODELS/whisper"
+mkdir -p "$HOME_DIR/bin" "$MODELS/diffusion_models" "$MODELS/text_encoders" "$MODELS/vae" "$MODELS/vae_approx" "$MODELS/loras" "$MODELS/whisper"
 
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
@@ -58,7 +60,7 @@ get() {
 
 HF=https://huggingface.co
 
-if [ "$want_flux" -eq 1 ] || [ "$want_z" -eq 1 ]; then
+if [ "$want_flux" -eq 1 ] || [ "$want_z" -eq 1 ] || [ "$want_video" -eq 1 ]; then
   echo "Image engine (stable-diffusion.cpp)"
   SD_BUILD=master-1284-a299e1b
   if [ "$(cat "$HOME_DIR/bin/sd-server.version" 2>/dev/null || true)" = "$SD_BUILD" ] && [ -x "$HOME_DIR/bin/sd-server" ]; then
@@ -74,6 +76,9 @@ if [ "$want_flux" -eq 1 ] || [ "$want_z" -eq 1 ]; then
     echo "$SD_BUILD" > "$HOME_DIR/bin/sd-server.version"
     echo "  [OK] sd-server $SD_BUILD installed"
   fi
+fi
+
+if [ "$want_flux" -eq 1 ] || [ "$want_z" -eq 1 ]; then
   get "$HF/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" "$MODELS/text_encoders/Qwen3-4B-Q4_K_M.gguf" \
     f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a
 fi
@@ -92,6 +97,18 @@ if [ "$want_z" -eq 1 ]; then
     14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd
   get "$HF/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors" "$MODELS/vae/ae.safetensors" \
     afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38
+fi
+
+if [ "$want_video" -eq 1 ]; then
+  echo "Wan 2.1 1.3B video"
+  get "$HF/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors" \
+    "$MODELS/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors" be531024cd9018cb5b48c40cfbb6a6191645b1c792eb8bf4f8c1c6e10f924dc5
+  get "$HF/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q4_K_S.gguf" \
+    "$MODELS/text_encoders/umt5-xxl-encoder-Q4_K_S.gguf" 4a3176f32fd70c0a335b4419fcbf8c86cc875e23498c0fc06f5b4aa0930889e0
+  get "https://raw.githubusercontent.com/madebyollin/taehv/9055eee0391548d1787938d040a161cbe396bf98/safetensors/taew2_1.safetensors" \
+    "$MODELS/vae_approx/taew2_1.safetensors" 04766eac0221b5390b985ae3fdcca652cbb4b1e8b82b28ea7ff89dfad1b1a93f
+  get "$HF/Kijai/WanVideo_comfy/resolve/8260d429d19fd7a72304cad059160b95d843913f/LoRAs/Wan2_1_self_forcing_1_3B/Wan2_1_self_forcing_dmd_1_3B_lora_rank_32_fp16.safetensors" \
+    "$MODELS/loras/wan_self_forcing_1.3B.safetensors" c873cfe2f60d77d6e7fb787ce3ba728e19fbb958f21bf5d5da0ddfe7c37649db
 fi
 
 if [ "$want_voice" -eq 1 ]; then

@@ -28,11 +28,11 @@ func engineSpecs(home string) map[string]hostengine.Spec {
 		hostbridge.EngineImages: {
 			Command: firstFile(filepath.Join(home, "bin", "sd-server")),
 			Args: []string{"--model-dir", models, "--listen-ip", "127.0.0.1", "--listen-port", "5212",
-				"--offload-to-cpu", "--attn-type", "off,diffusion=flash",
+				"--lora-model-dir", filepath.Join(models, "loras"), "--offload-to-cpu", "--attn-type", "off,diffusion=flash",
 				// The default output folder is the current one, which is the project. Prompts stay out of the files.
 				"--output-dir", filepath.Join(os.TempDir(), "eminentai-images"), "--disable-image-metadata"},
 			Port:  5212,
-			Allow: []string{"POST /sdcpp/v1/img_gen", "GET /sdcpp/v1/jobs/*", "POST /sdcpp/v1/jobs/*"},
+			Allow: []string{"POST /sdcpp/v1/img_gen", "POST /sdcpp/v1/vid_gen", "GET /sdcpp/v1/jobs/*", "POST /sdcpp/v1/jobs/*"},
 			Idle:  30 * time.Second, Startup: 60 * time.Second,
 		},
 		hostbridge.EngineWhisper: {
@@ -59,7 +59,7 @@ func firstFile(paths ...string) string {
 // modelFiles lists downloaded image model files, relative to the model folder.
 func modelFiles(home string) []string {
 	files := []string{}
-	for _, dir := range []string{"diffusion_models", "text_encoders", "vae"} {
+	for _, dir := range []string{"diffusion_models", "text_encoders", "vae", "vae_approx", "loras"} {
 		entries, _ := os.ReadDir(filepath.Join(home, "models", dir))
 		for _, e := range entries {
 			if name := e.Name(); !e.IsDir() && (strings.HasSuffix(name, ".gguf") || strings.HasSuffix(name, ".safetensors")) {

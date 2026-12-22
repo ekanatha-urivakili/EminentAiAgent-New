@@ -21,6 +21,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/redisx"
 )
 
 type engineFunc func(image.Request) ([]byte, error)
@@ -313,5 +314,46 @@ func TestImages_PhotoIsPassedToTheEngineToEdit(t *testing.T) {
 		if code < 400 || code >= 500 || got.Prompt != "" {
 			t.Errorf("%s: got %d, engine called: %v", name, code, got.Prompt != "")
 		}
+	}
+}
+
+// videoFunc is an image engine that can also make video.
+type videoFunc struct {
+	engineFunc
+	clip func(context.Context, string) ([]byte, error)
+}
+
+func (videoFunc) CanVideo(context.Context) bool { return true }
+func (v videoFunc) Video(ctx context.Context, prompt string) ([]byte, error) {
+	return v.clip(ctx, prompt)
+}
+
+// A clip is stored for its owner, sent in ranges and never shown to another account.
+func TestAPI_VideoIsStoredForItsOwner(t *testing.T) {
+	was := videoKeepAlive
+	videoKeepAlive = time.Millisecond
+	t.Cleanup(func() { videoKeepAlive = was })
+	webm := []byte("\x1aE\xdf\xa3 clip")
+	engine := videoFunc{clip: func(context.Context, string) ([]byte, error) {
+		time.Sleep(20 * time.Millisecond) // long enough for keep-alive newlines before the result
+		return webm, nil
+	}}
+	ctrl := admission.NewController(4)
+	mgr := chat.NewManager(stubStreamer{}, ctrl, time.Minute, 128)
+	srv := NewServer(config.Load(), slog.New(slog.NewTextHandler(io.Discard, nil)), mgr, ctrl, stubHealth{}).WithPersistence(openTestDB(t), redisx.New("", ""), nil).WithImages(engine)
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	alice, bob := register(t, ts.URL, "alice@x.io"), register(t, ts.URL, "bob@x.io")
+
+	code, _, body := alice.raw("POST", "/api/videos/generations", mustJSON(t, obj{"prompt": "a fox"}))
+	var out struct{ URL, Error string }
+	if err := json.Unmarshal(body, &out); err != nil || code != http.StatusOK || out.URL == "" || body[0] != '\n' {
+		t.Fatalf("got %d %q %v", code, body, err)
+	}
+	if code, ct, got := alice.raw("GET", out.URL, nil); code != http.StatusOK || ct != "video/webm" || !bytes.Equal(got, webm) {
+		t.Errorf("owner got %d %q %d bytes", code, ct, len(got))
+	}
+	if code, _, _ := bob.raw("GET", out.URL, nil); code != http.StatusNotFound {
+		t.Errorf("another account got %d", code)
 	}
 }

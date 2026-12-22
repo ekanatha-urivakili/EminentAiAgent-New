@@ -164,7 +164,9 @@ Ollama removed image generation in v0.32.6, so image models that you pulled with
 
 ### Slash Commands
 
-Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
+Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
+
+`/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
 
 ### Logs
 
