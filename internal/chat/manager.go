@@ -407,6 +407,9 @@ func (m *Manager) finish(g *Generation, rec Recorder, final ollama.ChatChunk, er
 		status = StatusCancelled
 	case errors.Is(err, context.DeadlineExceeded):
 		status, errMsg = StatusInterrupted, "generation timed out"
+	case errors.Is(err, ollama.ErrUnreachable):
+		slog.Warn("ollama_unreachable", "generation", g.ID, "error", err)
+		status, errMsg = StatusFailed, ollama.ErrUnreachable.Error()
 	default:
 		status, errMsg = StatusFailed, err.Error()
 	}

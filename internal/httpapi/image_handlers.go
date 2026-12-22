@@ -23,6 +23,7 @@ const (
 // imageGenerationPayload is what the /generate-image command sends.
 // Context is optional: the recent conversation, so the image can follow what was discussed.
 type imageGenerationPayload struct {
+	Model   string `json:"model,omitempty"`
 	Prompt  string `json:"prompt"`
 	Context string `json:"context,omitempty"`
 }
@@ -45,7 +46,7 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.images == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "image generation is not configured: set IMAGE_BACKEND_URL to a running sd-server",
+			"error": image.ErrNotSetUp.Error(),
 		})
 		return
 	}
@@ -78,11 +79,22 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), imageTimeout)
 	defer cancel()
 	png, err := s.images.Generate(ctx, image.Request{
+		Model:  payload.Model,
 		Prompt: buildImagePrompt(payload.Prompt, payload.Context),
 		Width:  768,
 		Height: 768,
-		Steps:  4,
 	})
+	if errors.Is(err, image.ErrNotSetUp) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	if errors.Is(err, image.ErrUnknownModel) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if r.Context().Err() != nil { // the user pressed stop
+		return
+	}
 	if err != nil {
 		s.logger.Error("image_generation_failed", "error", err)
 		status := http.StatusBadGateway

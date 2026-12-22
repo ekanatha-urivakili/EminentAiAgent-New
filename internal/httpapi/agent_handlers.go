@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -132,6 +133,9 @@ func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, dst any) bo
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large or unreadable"})
 		return false
 	}
+	// The deadline was for the body. Left in place it would also cancel the request, and with it an
+	// image that takes longer.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	if err := guardrails.DecodeStrictJSON(body, dst); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request json"})
 		return false

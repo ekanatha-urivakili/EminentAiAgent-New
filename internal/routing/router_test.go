@@ -28,3 +28,13 @@ func TestRoute_DeterministicRules(t *testing.T) {
 		})
 	}
 }
+
+func TestRoute_SkillWinsAndGuidesOnlyThisTurn(t *testing.T) {
+	d := Route("/code-review func main() {}", IntentGeneral, false)
+	if d.RouteSource != "skill" || d.Intent != IntentCode || d.StyleHint == "" {
+		t.Errorf("got %+v", d)
+	}
+	if d := Route("what does /code-review do?", "", false); d.RouteSource == "skill" {
+		t.Errorf("a mention started the skill: %+v", d)
+	}
+}

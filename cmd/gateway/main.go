@@ -15,9 +15,12 @@ import (
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/agent"
 	"github.com/eminentai/eminentai-local/internal/agents"
+	"github.com/eminentai/eminentai-local/internal/applog"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/crypto"
 	"github.com/eminentai/eminentai-local/internal/docs"
+	"github.com/eminentai/eminentai-local/internal/hostbridge"
 	"github.com/eminentai/eminentai-local/internal/httpapi"
 	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/mail"
@@ -25,6 +28,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/redact"
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/store"
+	"github.com/eminentai/eminentai-local/internal/voice"
 	"github.com/eminentai/eminentai-local/internal/webtools"
 	"github.com/eminentai/eminentai-local/internal/workspace"
 )
@@ -35,7 +39,8 @@ func main() {
 		return
 	}
 
-	logger := slog.New(redact.NewLogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	logs := applog.New(500)
+	logger := slog.New(redact.NewLogHandler(logs.Handler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))))
 	slog.SetDefault(logger)
 	cfg := config.Load()
 
@@ -77,9 +82,27 @@ func main() {
 	ollamaClient := ollama.NewClient(cfg.OllamaBaseURL)
 	ctrl := admission.NewController(cfg.MaxQueueDepth)
 	mgr := chat.NewManager(ollamaClient, ctrl, cfg.MaxStreamDuration, cfg.RingMaxEvents)
-	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, ollamaClient).WithPersistence(db, rdb, mailer)
-	if cfg.ImageBackendURL != "" {
+	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, ollamaClient).WithPersistence(db, rdb, mailer).WithLogs(logs)
+	bridge := hostbridge.New(cfg.HostBridgeURL, cfg.HostBridgeToken)
+	switch {
+	case cfg.ImageBackendURL != "":
 		handler.WithImages(image.NewSDServerAdapter(cfg.ImageBackendURL, ctrl))
+	case bridge != nil:
+		handler.WithImages(image.NewBridgeAdapter(bridge, ctrl, ollamaClient.ReleaseModels))
+	}
+	if bridge != nil {
+		handler.WithVoice(voice.NewWhisperClient(bridge.EngineURL(hostbridge.EngineWhisper), bridge.HTTPClient(2*time.Minute)), func(ctx context.Context) bool {
+			engines, err := bridge.Engines(ctx)
+			return err == nil && engines[hostbridge.EngineWhisper].Installed
+		})
+	}
+	if cfg.DataKey != "" {
+		vault, err := crypto.NewVault([]byte(cfg.DataKey))
+		if err != nil {
+			logger.Error("data_key_invalid", "error", err)
+			os.Exit(1)
+		}
+		handler.WithVault(vault)
 	}
 
 	if cfg.DocsSocket != "" {

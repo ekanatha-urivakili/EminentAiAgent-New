@@ -407,7 +407,7 @@
     .model-pill {
       height: 34px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text);
       padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
-      font-size: .85rem; font-weight: 550; max-width: 210px; flex: none; transition: background .15s;
+      font-size: .85rem; font-weight: 550; max-width: 230px; flex: none; transition: background .15s;
     }
     .model-pill:hover, .model-pill[aria-expanded="true"] { background: var(--active); }
     .model-pill .mp-check {
@@ -630,6 +630,57 @@
     @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
     @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
+    /* Dropdowns draw their own arrow, inset from the edge the same way in every browser. */
+    :root { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236e6e6e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+    html[data-theme="dark"], html[data-theme="midnight"] { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8b0bd' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+    select.pill-select, select.input-box, .field-plain select {
+      -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis;
+      background-image: var(--chev); background-repeat: no-repeat; background-position: right 13px center; background-size: 13px;
+      padding-right: 36px;
+    }
+
+    /* Slash commands */
+    .composer { position: relative; }
+    .slash {
+      position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 60; max-height: 316px; overflow-y: auto; padding: 6px;
+      border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow);
+    }
+    .slash-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-size: .9rem; }
+    .slash-item[aria-selected="true"] { background: var(--hover); }
+    .slash-item b { font: 600 .84rem ui-monospace, Menlo, monospace; }
+    .slash-item span { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Logs */
+    #logsView .page-head > div:first-child { flex: 1 1 280px; }
+    .log-row { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 11px 4px; border-bottom: 1px solid var(--line); font-size: .92rem; }
+    .log-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); align-self: center; }
+    .log-row[data-level="warn"] .log-dot { background: var(--warn); }
+    .log-row[data-level="error"] .log-dot { background: var(--danger); }
+    .log-row time { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .log-row pre { grid-column: 2 / -1; margin: 2px 0 0; font: 12px/1.55 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* Voice input */
+    .mic[data-state="recording"] { color: #fff; background: var(--danger); width: auto; padding: 0 11px; gap: 6px; display: inline-flex; align-items: center; border-radius: 999px; }
+    .mic[data-state="busy"] .ic { animation: blink 1.2s infinite ease-in-out; }
+    .mic .mic-time { font-size: .8rem; font-variant-numeric: tabular-nums; }
+
+    /* Sign-in security */
+    .auth-card .btn-alt {
+      width: 100%; margin-top: 10px; padding: 12px 16px; border-radius: 12px; border: 1px solid #293551; cursor: pointer;
+      background: rgba(2, 6, 23, .35); color: #e2e8f0; font-size: .95rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+    }
+    .auth-card .btn-alt:hover { border-color: #60a5fa; }
+    .auth-card .btn-alt:disabled { opacity: .6; cursor: progress; }
+    .auth-card .hint-line { color: #94a3b8; font-size: .86rem; margin: 10px 0 0; }
+    .auth-card .hint-line a { color: #93c5fd; }
+    #mfaCode { letter-spacing: .08em; }
+    .qr-box { display: grid; place-items: center; padding: 14px; background: #fff; border-radius: 12px; width: max-content; margin: 4px auto; }
+    #totpDlg .form-msg { margin-bottom: 0; }
+    #passkeyList:not(:empty) { margin-top: 12px; }
+    .qr-box canvas { image-rendering: pixelated; display: block; }
+    .key-box { font: 600 .88rem/1.7 ui-monospace, Menlo, monospace; background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; overflow-wrap: anywhere; user-select: all; }
+    .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font: 600 .88rem/1.7 ui-monospace, Menlo, monospace; background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 12px 0 0; }
+
     .scrim { display: none; }
     #menuBtn { display: none; }
     .app.collapsed #menuBtn { display: inline-grid; }
@@ -700,6 +751,8 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M7 3h10l-1.5 7 3 4H5.5l3-4z"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-finger" viewBox="0 0 24 24"><path d="M12 11v3a10 10 0 01-1.2 5M8.5 20.5A14 14 0 008.8 14v-3a3.2 3.2 0 016.4 0v2.5a17 17 0 01-.9 6M5.5 17.5a14 14 0 00.3-3.5v-3a6.2 6.2 0 0111.1-3.8M18.2 11v3a20 20 0 01-.4 4"/></symbol>
     <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M5 21V11a7 7 0 0114 0v10l-2.5-2-2.2 2-2.3-2-2.3 2-2.2-2z"/><path d="M9.5 11h.01M14.5 11h.01"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
@@ -734,10 +787,27 @@
           <div class="msg-line" id="loginMsg" role="alert"></div>
           <button class="btn-block" id="loginBtn" type="submit"><span class="spin" aria-hidden="true"></span>Sign in</button>
         </form>
+        <button class="btn-alt" id="passkeyLoginBtn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-finger"/></svg>Sign in with Touch ID or passkey</button>
         <div class="links">
           <button class="link" type="button" data-go="signup">Create an account</button>
           <button class="link" type="button" data-go="forgot">Forgot password?</button>
         </div>
+      </section>
+
+      <section class="pane" id="paneMfa" data-title="Two-step verification" data-sub="Confirm that it is you." hidden>
+        <form id="mfaForm" novalidate>
+          <div id="mfaCodeBox">
+            <div class="field">
+              <input id="mfaCode" type="text" placeholder="6-digit or recovery code" aria-label="6-digit or recovery code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="24" />
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/></svg>
+            </div>
+          </div>
+          <div class="msg-line" id="mfaMsg" role="alert"></div>
+          <button class="btn-block" id="mfaBtn" type="submit"><span class="spin" aria-hidden="true"></span>Verify</button>
+        </form>
+        <button class="btn-alt" id="mfaPasskeyBtn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-finger"/></svg>Use Touch ID or passkey</button>
+        <p class="hint-line" id="mfaHostHint" hidden>Your passkey works on <a id="mfaHostLink" href="#">the localhost address</a> of this app.</p>
+        <div class="links"><button class="link" type="button" data-go="signin">Back to sign in</button></div>
       </section>
 
       <section class="pane" id="paneSignup" data-title="Create your account" data-sub="Passwords need at least 8 characters." hidden>
@@ -856,6 +926,10 @@
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-plugin"/></svg>
           <span>Plugins</span>
         </button>
+        <button class="sb-item" id="navLogs" type="button" aria-current="false">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-logs"/></svg>
+          <span>Logs</span>
+        </button>
         <button class="sb-item" id="navMoreBtn" type="button" aria-expanded="false">
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>
           <span>More</span>
@@ -948,17 +1022,20 @@
         <div class="composer-wrap">
           <button class="jump" id="jumpBtn" type="button" aria-label="Scroll to latest" hidden><svg class="ic" viewBox="0 0 24 24"><use href="#i-chevron"/></svg></button>
           <form class="composer" id="composer" autocomplete="off">
+            <div class="slash" id="slashMenu" role="listbox" aria-label="Commands" hidden></div>
             <div class="attachments" id="attachments" hidden></div>
             <div class="composer-row">
               <button class="icon-btn" id="plusBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add files, tools, and plugins" title="Add files, Space files, or plugins"><svg class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
               <input id="fileInput" type="file" multiple hidden />
               <label class="sr-only" for="prompt">Ask EminentAI</label>
-              <textarea id="prompt" rows="1" aria-label="Ask EminentAI" placeholder="Ask EminentAI"></textarea>
+              <textarea id="prompt" rows="1" aria-label="Ask EminentAI" aria-autocomplete="list" aria-controls="slashMenu" placeholder="Ask EminentAI"></textarea>
               <button class="model-pill" id="modelPillBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Select model">
                 <span class="mp-check" aria-hidden="true"><svg class="ic xs" viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
                 <span class="mp-name" id="modelName">Model</span>
                 <span class="mp-effort" id="modelEffort"></span>
+                <svg class="ic xs muted" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"/></svg>
               </button>
+              <button class="icon-btn mic" id="micBtn" type="button" aria-label="Dictate" title="Dictate" data-state="idle" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg><span class="mic-time" id="micTime" hidden></span></button>
               <button class="send" id="sendBtn" type="submit" aria-label="Send message" title="Send"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
               <button class="send stop" id="stopBtn" type="button" aria-label="Stop generating" title="Stop" hidden><svg class="ic sm fill" viewBox="0 0 24 24"><use href="#i-stop"/></svg></button>
             </div>
@@ -967,6 +1044,7 @@
             <button type="button" data-suggest="Explain how a transformer model works, with a simple analogy.">Explain a concept</button>
             <button type="button" data-suggest="Draft a short, friendly email asking a colleague to review my pull request.">Draft a message</button>
             <button type="button" data-suggest="Write a Go function that parses a comma-separated list of integers and returns an error on bad input.">Write some code</button>
+            <button type="button" data-suggest="/code-review ">Review code</button>
             <button type="button" id="imageSuggest" hidden data-suggest="/generate-image a calm lake at dawn, soft mist, watercolor style">Create an image</button>
           </div>
           <p class="foot" id="statusLine">EminentAI can make mistakes. Check important info.</p>
@@ -987,6 +1065,27 @@
             </div>
           </div>
           <div class="list-stack" id="dotList"></div>
+        </div>
+      </section>
+
+      <!-- Logs View -->
+      <section class="view page-view" id="logsView" hidden>
+        <div class="page-inner">
+          <div class="page-head">
+            <div>
+              <h1>Logs</h1>
+              <p id="logsNote"></p>
+            </div>
+            <div class="toolbar">
+              <select class="pill-select" id="logsKind" aria-label="Which log">
+                <option value="problems">App: problems</option>
+                <option value="app">App: everything</option>
+                <option value="activity">Your activity</option>
+              </select>
+              <button class="btn" type="button" id="logsRefresh"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>Refresh</button>
+            </div>
+          </div>
+          <div id="logsList" role="list" aria-live="polite"></div>
         </div>
       </section>
 
@@ -1080,7 +1179,7 @@
         </button>
 
         <div class="set-group-lbl" data-set-group="account">Account</div>
-        <button class="set-nav-btn" type="button" role="tab" data-tab="security" data-keywords="security login password sessions sign out" aria-selected="false">
+        <button class="set-nav-btn" type="button" role="tab" data-tab="security" data-keywords="mfa 2fa totp authenticator touch id face id passkey two-step security login password sessions sign out" aria-selected="false">
           <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-shield"/></svg><span>Security and login</span>
         </button>
         <button class="set-nav-btn" type="button" role="tab" data-tab="account" data-keywords="account display name email" aria-selected="false">
@@ -1260,6 +1359,10 @@
           <div><div class="lbl">Default model</div><div class="hint">Model pre-selected for new chats</div></div>
           <select class="pill-select" id="setModel" aria-label="Default model" style="max-width:260px"></select>
         </div>
+        <div class="set-row" id="imageModelRow" hidden>
+          <div><div class="lbl">Image model</div><div class="hint">Used by /generate-image</div></div>
+          <select class="pill-select" id="setImageModel" aria-label="Image model" style="max-width:260px"></select>
+        </div>
         <div class="set-row">
           <div><div class="lbl">Enter sends message</div><div class="hint">Off: Enter adds a newline and ⌘/Ctrl + Enter sends</div></div>
           <label class="switch"><input type="checkbox" id="setEnter" aria-label="Enter sends message" /><span></span></label>
@@ -1297,7 +1400,23 @@
             <button class="btn primary" type="submit" id="passwordBtn">Change password</button>
             <p class="form-msg" id="passwordMsg" role="status"></p>
           </form>
-          <div class="set-row" style="margin-top:16px">
+          <h3>Two-step verification</h3>
+          <p class="hint muted" id="mfaState" style="font-size:.86rem;margin:0 0 4px">Checking…</p>
+          <div class="set-row">
+            <div><div class="lbl">Authenticator app</div><div class="hint" id="totpHint">6-digit codes from an app such as Google Authenticator or 1Password</div></div>
+            <button class="btn" type="button" id="totpBtn">Set up</button>
+          </div>
+          <div class="set-row">
+            <div><div class="lbl">Touch ID, Face ID and passkeys</div><div class="hint" id="passkeyHint">Sign in with your fingerprint, face or a security key</div></div>
+            <button class="btn" type="button" id="passkeyAddBtn"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-finger"/></svg>Add</button>
+          </div>
+          <div class="list-stack" id="passkeyList"></div>
+          <div class="set-row" id="recoveryRow" hidden>
+            <div><div class="lbl">Recovery codes</div><div class="hint" id="recoveryHint"></div></div>
+            <button class="btn" type="button" id="recoveryBtn">New codes</button>
+          </div>
+          <h3>Sessions</h3>
+          <div class="set-row">
             <div><div class="lbl">Other devices</div><div class="hint">Sign out everywhere except this browser</div></div>
             <button class="btn" type="button" id="logoutOthersBtn">Sign out others</button>
           </div>
@@ -1335,7 +1454,18 @@
       <!-- Voice Settings -->
       <section class="set-pane" id="pane-voice" role="tabpanel" hidden>
         <h1>Voice</h1>
-        <p class="set-sub">On-device read-aloud voice settings (audio never leaves your machine)</p>
+        <p class="set-sub">Dictation and read aloud both run on this Mac. Audio never leaves it and is not stored.</p>
+        <div class="set-row">
+          <div><div class="lbl">Voice input</div><div class="hint" id="voiceState"></div></div>
+        </div>
+        <div class="set-row">
+          <div><div class="lbl">Send after dictation</div><div class="hint">Off: the text waits in the message box for you to check</div></div>
+          <label class="switch"><input type="checkbox" id="setVoiceSend" aria-label="Send after dictation" /><span></span></label>
+        </div>
+        <div class="set-row">
+          <div><div class="lbl">Read replies aloud</div><div class="hint">Speak the answer to a dictated message</div></div>
+          <label class="switch"><input type="checkbox" id="setVoiceReplies" aria-label="Read replies aloud" /><span></span></label>
+        </div>
         <div class="set-row">
           <div><div class="lbl">Speech voice</div><div class="hint">Local system voice used for Read aloud</div></div>
           <select class="pill-select" id="setVoiceName" aria-label="Speech voice" style="max-width:260px"></select>
@@ -1383,6 +1513,7 @@
           <li><span>Upload photos &amp; files</span><span><kbd>⌘/Ctrl</kbd> <kbd>U</kbd></span></li>
           <li><span>Open settings</span><span><kbd>⌘/Ctrl</kbd> <kbd>,</kbd></span></li>
           <li><span>Send message</span><span><kbd>Enter</kbd></span></li>
+          <li><span>Commands and skills</span><span><kbd>/</kbd></span></li>
           <li><span>New line</span><span><kbd>Shift</kbd> <kbd>Enter</kbd></span></li>
           <li><span>Save edited message</span><span><kbd>⌘/Ctrl</kbd> <kbd>Enter</kbd></span></li>
           <li><span>Close menus or settings</span><span><kbd>Esc</kbd></span></li>
@@ -1523,6 +1654,52 @@
     </div>
   </dialog>
 
+  <dialog id="reauthDlg" aria-labelledby="reauthTitle">
+    <form method="dialog" id="reauthForm">
+      <div class="dlg-head"><h2 id="reauthTitle">Confirm your password</h2></div>
+      <div class="dlg-body">
+        <p class="muted" style="margin:0 0 12px;font-size:.9rem">Needed before changing how you sign in.</p>
+        <div class="field-plain"><label for="reauthPass">Password</label><input id="reauthPass" type="password" autocomplete="current-password" required /></div>
+        <p class="form-msg" id="reauthMsg" role="alert"></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="submit" id="reauthBtn">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="totpDlg" aria-labelledby="totpTitle">
+    <form method="dialog" id="totpForm">
+      <div class="dlg-head"><h2 id="totpTitle">Set up an authenticator app</h2><button class="icon-btn" type="button" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+      <div class="dlg-body">
+        <p style="margin:0;font-size:.92rem">Scan this code with your authenticator app, then enter the 6 digits it shows.</p>
+        <div class="qr-box" id="totpQr"><canvas role="img" aria-label="QR code for your authenticator app"></canvas></div>
+        <p class="muted" style="margin:0 0 6px;font-size:.86rem">No camera? Type this key instead:</p>
+        <div class="key-box" id="totpKey"></div>
+        <div class="field-plain" style="margin-top:14px"><label for="totpCode">6-digit code</label><input id="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></div>
+        <p class="form-msg" id="totpMsg" role="alert"></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="submit" id="totpSubmit">Turn on</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="codesDlg" aria-labelledby="codesTitle">
+    <div class="dlg-head"><h2 id="codesTitle">Save your recovery codes</h2></div>
+    <div class="dlg-body">
+      <p style="margin:0;font-size:.92rem">Each code signs you in once if you lose your phone or Mac. They are shown only now, so keep them somewhere safe.</p>
+      <div class="codes" id="codesList"></div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="codesCopy"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-copy"/></svg>Copy</button>
+      <button class="btn" type="button" id="codesSave"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-download"/></svg>Download</button>
+      <button class="btn primary" type="button" data-close>I saved them</button>
+    </div>
+  </dialog>
+
   <dialog id="confirmDlg" aria-labelledby="confirmTitle">
     <div class="dlg-head"><h2 id="confirmTitle">Confirm</h2></div>
     <div class="dlg-body"><p class="muted" id="confirmText" style="margin:0"></p></div>
@@ -1648,10 +1825,10 @@
     const DEFAULT_PREFS = {
       color_mode: 'system', theme: 'default', high_contrast: 'system', accent: 'default',
       bg_color: '', fg_color: '', font_size: 'medium', font_family: 'system',
-      default_model: '', send_on_enter: true, expand_thinking: false,
+      default_model: '', image_model: '', send_on_enter: true, expand_thinking: false,
     };
     const DEFAULT_NOTIF_PREFS = { agent_approvals: true, completion_toasts: true };
-    const DEFAULT_VOICE_PREFS = { voice_name: '', rate: 1 };
+    const DEFAULT_VOICE_PREFS = { voice_name: '', rate: 1, auto_send: false, read_replies: false };
 
     const state = {
       mode: 'remote',
@@ -1661,7 +1838,7 @@
       instructions: { enabled: false, about: '', style: '' },
       notifPrefs: { ...DEFAULT_NOTIF_PREFS },
       voicePrefs: { ...DEFAULT_VOICE_PREFS },
-      models: [], defaultModel: '', caps: new Map(), images: false,
+      models: [], defaultModel: '', caps: new Map(), images: false, imageModels: [], voice: false, skills: [], imageJob: null, spoken: false,
       convs: [], archivedConvs: [],
       projects: [], activeProjectId: null,
       plugins: [],
@@ -1909,11 +2086,20 @@
         state.models = d.models || [];
         state.defaultModel = d.default || '';
         state.caps = new Map((d.installed || []).map((m) => [m.name, m.capabilities || []]));
-        state.images = !!d.images;
-      } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.images = false; }
+        state.images = !!d.images; state.imageModels = d.image_models || []; state.voice = !!d.voice;
+      } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.images = false; state.imageModels = []; state.voice = false; }
       renderModelControls();
     }
+    async function loadSkills() {
+      try { state.skills = (await api('/api/skills')).skills || []; } catch (_) { state.skills = []; }
+    }
+    const currentImageModel = () => state.imageModels.find((m) => m.id === state.prefs.image_model) || state.imageModels[0];
     function renderModelControls() {
+      show($('imageModelRow'), state.imageModels.length > 0);
+      $('setImageModel').replaceChildren(...state.imageModels.map((m) => h('option', { value: m.id, text: m.name })));
+      $('setImageModel').value = currentImageModel()?.id || '';
+      show($('micBtn'), !!navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in window);
+      $('voiceState').textContent = state.voice ? 'Ready. Use the microphone in the message box.' : 'Not set up. Run host/engines.sh, then ./.start.sh.';
       const current = currentModel();
       $('modelName').textContent = current || 'Default';
       const thinks = modelCan(current, 'thinking');
@@ -2593,7 +2779,8 @@
     function renderThread(keepScroll) {
       const thread = $('thread');
       const lastAssistant = [...state.messages].reverse().find((m) => m.role === 'assistant');
-      const nodes = state.messages.map((m) => messageView(m, { regenerable: !state.busy && (serverOwned() || m === lastAssistant) }));
+      const pictured = (i) => i > 0 && IMAGE_CMD.test(state.messages[i - 1].content || ''); // the text model cannot redo a picture
+      const nodes = state.messages.map((m, i) => messageView(m, { regenerable: !state.busy && !pictured(i) && (serverOwned() || m === lastAssistant) }));
       thread.replaceChildren(...nodes, ...(state.liveNode ? [state.liveNode] : []));
       const last = state.messages[state.messages.length - 1];
       if (!state.busy && last && last.role === 'user') {
@@ -2767,7 +2954,7 @@
             h('span', { class: 'm-txt' }, h('span', { class: 'm-lbl', text: it.label }), it.hint ? h('small', { text: it.hint }) : null),
             it.kbd ? h('span', { class: 'kbd-hint', text: it.kbd }) : null,
             it.check ? icon('check', 'ic sm check') : null);
-          return i && it.sepBefore ? [h('div', { class: 'sep' }), btn] : [btn];
+          return [i && it.sepBefore ? h('div', { class: 'sep' }) : null, it.head ? h('div', { class: 'menu-head', text: it.head }) : null, btn].filter(Boolean);
         }));
       document.body.append(menu);
       const r = anchor.getBoundingClientRect();
@@ -2875,8 +3062,10 @@
     });
 
     // Model Selector Popover (Image 1)
-    $('modelPillBtn').addEventListener('click', (e) => {
+    $('modelPillBtn').addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (openMenuEl && $('modelPillBtn').getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
+      await loadModels(); // models may have been installed, or Ollama started, since the page opened
       if (!state.models.length) { toast('No models installed yet. Pull one with Ollama.'); return; }
       const current = currentModel();
       const items = [
@@ -2887,16 +3076,20 @@
           check: m === current && state.prefs.default_model === m,
           run: () => { updatePrefs({ default_model: m }); renderModelControls(); },
         })),
+        ...state.imageModels.map((m, i) => ({
+          label: m.name, hint: m.hint, icon: 'image', head: i ? '' : 'Images', sepBefore: !i, check: m === currentImageModel(),
+          run: () => { updatePrefs({ image_model: m.id }); renderModelControls(); toast(`/generate-image now uses ${m.name}`); },
+        })),
       ];
       showMenu($('modelPillBtn'), items, { align: 'right', above: true, header: 'Select model', minWidth: 240 });
     });
 
-    function openConfirm(title, text, onOk) {
+    function openConfirm(title, text, onOk, okLabel = 'Delete') {
       const dlg = $('confirmDlg');
       $('confirmTitle').textContent = title;
       $('confirmText').textContent = text;
       dlg.showModal();
-      const ok = $('confirmOk');
+      const ok = $('confirmOk'); ok.textContent = okLabel;
       const go = async () => {
         ok.removeEventListener('click', go);
         try { await onOk(); dlg.close(); } catch (err) { toast(err.message); }
@@ -2992,8 +3185,51 @@
       const uploading = state.pending.some((p) => p.status === 'uploading');
       $('sendBtn').disabled = state.busy || uploading || (!hasText && !ready);
     }
-    promptEl.addEventListener('input', () => { autosize(); updateSendEnabled(); });
+    const IMAGE_CMD = /^\/generate-image(?:\s+|$)/i;
+    let slash = { items: [], at: 0 };
+    function slashCommands() {
+      const image = { id: 'generate-image', hint: state.images ? `Create a picture with ${currentImageModel().name}` : 'Not set up yet: run host/engines.sh', icon: 'image' };
+      return [image, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
+    }
+    function renderSlash() {
+      const m = /^\/([a-z-]*)$/i.exec(promptEl.value);
+      const q = m ? m[1].toLowerCase() : '';
+      const all = m ? slashCommands() : [];
+      slash.items = [...all.filter((c) => c.id.startsWith(q)), ...all.filter((c) => !c.id.startsWith(q) && c.id.includes(q))];
+      slash.at = 0;
+      $('slashMenu').replaceChildren(...slash.items.map((c, i) => h('div', {
+        class: 'slash-item', role: 'option', id: 'slash-' + i, 'aria-selected': String(i === 0),
+        on: { mousedown: (e) => { e.preventDefault(); pickSlash(i); }, mousemove: () => markSlash(i) },
+      }, icon(c.icon, 'ic sm'), h('b', { text: '/' + c.id }), h('span', { text: c.hint }))));
+      show($('slashMenu'), slash.items.length > 0);
+      markSlash(0);
+    }
+    function markSlash(i) {
+      slash.at = i;
+      [...$('slashMenu').children].forEach((el, n) => el.setAttribute('aria-selected', String(n === i)));
+      if (slash.items.length) { promptEl.setAttribute('aria-activedescendant', 'slash-' + i); $('slashMenu').children[i].scrollIntoView({ block: 'nearest' }); }
+      else promptEl.removeAttribute('aria-activedescendant');
+    }
+    function closeSlash() { slash = { items: [], at: 0 }; show($('slashMenu'), false); promptEl.removeAttribute('aria-activedescendant'); }
+    function pickSlash(i) {
+      promptEl.value = '/' + slash.items[i].id + ' ';
+      closeSlash(); promptEl.focus(); autosize(); updateSendEnabled(); showInputHint();
+    }
+    function showInputHint() {
+      const cmd = /^\/([a-z-]+)\s*$/i.exec(promptEl.value);
+      const skill = cmd && state.skills.find((k) => k.id === cmd[1].toLowerCase());
+      const hint = skill ? `${skill.name}: ${skill.input}, then press Enter.` : IMAGE_CMD.test(promptEl.value) && !promptEl.value.replace(IMAGE_CMD, '').trim() ? 'Describe the picture, then press Enter.' : '';
+      if (hint) setStatus(hint); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
+    }
+    promptEl.addEventListener('blur', closeSlash);
+    promptEl.addEventListener('input', () => { autosize(); updateSendEnabled(); renderSlash(); showInputHint(); });
     promptEl.addEventListener('keydown', (e) => {
+      if (slash.items.length && !e.isComposing) {
+        const n = slash.items.length;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); markSlash((slash.at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n); return; }
+        if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickSlash(slash.at); return; }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSlash(); return; }
+      }
       if (e.isComposing || e.key !== 'Enter' || e.shiftKey) return;
       const sendOnEnter = !!state.prefs.send_on_enter;
       if (sendOnEnter && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('composer').requestSubmit(); }
@@ -3064,13 +3300,90 @@
       else addFiles([...e.dataTransfer.files]);
     });
     $('composer').addEventListener('submit', (e) => { e.preventDefault(); send(); });
-    $('stopBtn').addEventListener('click', () => { if (state.stream) api(`/api/generations/${state.stream.id}/cancel`, 'POST').catch((err) => toast(err.message)); });
+    $('stopBtn').addEventListener('click', () => { if (state.imageJob) state.imageJob.abort(); else if (state.stream) api(`/api/generations/${state.stream.id}/cancel`, 'POST').catch((err) => toast(err.message)); });
     document.querySelectorAll('[data-suggest]').forEach((b) => b.addEventListener('click', () => {
-      promptEl.value = b.dataset.suggest; autosize(); updateSendEnabled(); promptEl.focus();
+      promptEl.value = b.dataset.suggest; autosize(); updateSendEnabled(); promptEl.focus(); showInputHint();
     }));
 
     function setBusy(on) { state.busy = on; $('stopBtn').hidden = !on; $('sendBtn').hidden = on; updateSendEnabled(); }
     function setStatus(text) { $('statusLine').textContent = text; }
+
+    // ---------- Voice Input ----------
+    const MIC_LIMIT_MS = 5 * 60 * 1000 - 2000; // the server accepts five minutes
+    let mic = null; // { recorder, stream, timer, cancelled }
+    function setMic(stateName, seconds) {
+      const b = $('micBtn'); b.dataset.state = stateName; b.disabled = stateName === 'busy' || stateName === 'waiting';
+      const label = stateName === 'recording' ? 'Stop and transcribe (Esc cancels)' : stateName === 'busy' ? 'Transcribing' : 'Dictate';
+      b.setAttribute('aria-label', label); b.title = label;
+      show($('micTime'), stateName === 'recording');
+      $('micTime').textContent = `${Math.floor((seconds || 0) / 60)}:${String((seconds || 0) % 60).padStart(2, '0')}`;
+      if (stateName === 'waiting') setStatus('Allow the microphone if your browser or macOS asks.');
+      else if (stateName === 'busy') setStatus('Transcribing on this Mac…'); else if (stateName === 'recording') setStatus('Listening. Press the microphone again when you are done.');
+      else if (!state.busy) showInputHint();
+    }
+    async function startMic() {
+      stopSpeaking();
+      let stream;
+      setMic('waiting'); // the browser and macOS may both ask for permission first
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+      catch (err) {
+        setMic('idle');
+        toast(err.name === 'NotAllowedError' ? 'Microphone access is blocked. Allow it for this site in the browser and in System Settings.' : err.name === 'NotFoundError' ? 'No microphone found.' : 'The microphone could not start.');
+        return;
+      }
+      const recorder = new MediaRecorder(stream); const chunks = []; const t0 = Date.now();
+      const session = { recorder, cancelled: false, timer: 0 };
+      session.timer = setInterval(() => { setMic('recording', Math.floor((Date.now() - t0) / 1000)); if (Date.now() - t0 > MIC_LIMIT_MS) stopMic(false); }, 250);
+      recorder.addEventListener('dataavailable', (e) => { if (e.data.size) chunks.push(e.data); });
+      recorder.addEventListener('stop', () => {
+        clearInterval(session.timer); stream.getTracks().forEach((t) => t.stop()); mic = null;
+        if (session.cancelled) setMic('idle'); else transcribe(new Blob(chunks, { type: recorder.mimeType }));
+      });
+      mic = session; recorder.start(); setMic('recording', 0);
+    }
+    function stopMic(cancel) { if (mic && mic.recorder.state !== 'inactive') { mic.cancelled = cancel; mic.recorder.stop(); } }
+    // Whisper needs 16 kHz mono PCM. Converting here means the server never decodes a media format.
+    async function toWav(blob) {
+      const ctx = new AudioContext();
+      let audio; try { audio = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close(); }
+      const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * 16000)), 16000);
+      const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
+      const pcm = (await off.startRendering()).getChannelData(0);
+      let peak = 0; for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+      const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+      const text = (at, t) => { for (let i = 0; i < t.length; i++) view.setUint8(at + i, t.charCodeAt(i)); };
+      text(0, 'RIFF'); view.setUint32(4, 36 + pcm.length * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, pcm.length * 2, true);
+      pcm.forEach((v, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+      return { wav: view.buffer, silent: peak < 0.01 };
+    }
+    async function transcribe(blob) {
+      setMic('busy');
+      try {
+        const { wav, silent } = await toWav(blob);
+        if (silent) { toast('No sound was recorded. Check the microphone.'); return; }
+        const resp = await fetch('/api/voice/transcriptions', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        if (!data.text) { toast('No speech was recognized.'); return; }
+        const at = promptEl.selectionEnd; const head = promptEl.value.slice(0, at); const rest = promptEl.value.slice(at);
+        promptEl.value = head + (head && !/\s$/.test(head) ? ' ' : '') + data.text + rest;
+        autosize(); updateSendEnabled(); promptEl.focus();
+        if (state.voicePrefs.auto_send && !state.busy) { state.spoken = true; send(); }
+      } catch (err) { toast(err.message); }
+      finally { setMic('idle'); }
+    }
+    $('micBtn').addEventListener('click', async () => {
+      if (mic) { stopMic(false); return; }
+      if (!state.voice) await loadModels(); // it may have been set up since the page opened
+      if (state.voice) startMic(); else toast('Voice input is not set up yet. Run host/engines.sh, then ./.start.sh.');
+    });
+    function readReply() {
+      const last = state.messages[state.messages.length - 1];
+      const wanted = state.spoken && state.voicePrefs.read_replies; state.spoken = false;
+      if (wanted && last && last.role === 'assistant' && speakingId !== last.id) document.querySelector(`.msg[data-id="${CSS.escape(last.id)}"] .speak`)?.click();
+    }
 
     // ---------- Chat Execution & Streaming ----------
     const IMG_MD_RE = /!\[([^\]\n]*)\]\((data:[^)\s]*|\/api\/(?:uploads|shared)\/[^)\s]*)\)/g;
@@ -3121,10 +3434,13 @@
       const ready = state.pending.filter((p) => p.status === 'ready');
       if (state.pending.some((p) => p.status === 'uploading')) { toast('Attachments are still uploading.'); return; }
       if (!text && !ready.length) return;
-      if (/^\/generate-image(?:\s+|$)/i.test(text) && !ready.length) {
-        promptEl.value = ''; autosize(); updateSendEnabled();
-        return generateImage(text.replace(/^\/generate-image/i, '').trim());
+      if (IMAGE_CMD.test(text)) {
+        if (ready.length) { toast('/generate-image works from text only. Remove the attachments first.'); return; }
+        if (text.replace(IMAGE_CMD, '').trim()) { promptEl.value = ''; autosize(); updateSendEnabled(); }
+        return generateImage(text.replace(IMAGE_CMD, '').trim());
       }
+      const skill = state.skills.find((k) => text.toLowerCase() === '/' + k.id);
+      if (skill && !ready.length && !state.messages.length) { toast(`${skill.name}: ${skill.input} after the command.`); return; }
       const refs = ready.filter((p) => p.kind === 'image').map((p) => `![${p.name.replace(/[[\]\n()]/g, '')}](${p.ref})`).join('\n');
       const content = [text, refs].filter(Boolean).join('\n\n');
       const files = ready.filter((p) => p.kind === 'file').map((p) => ({ id: p.ref, name: p.name, text: p.text }));
@@ -3263,7 +3579,7 @@
         if (running && losses < 5) { followReply(conv, { id: thread.generation_id, events_url: `/api/generations/${thread.generation_id}/events` }, losses + 1); return; }
         conv.generating = false; state.liveNode = null; setBusy(false);
         if (!thread && r.text) state.messages = [...state.messages, newMessage('assistant', r.text, { thinking: r.thinking })];
-        renderThread(true); scrollToEnd(false); refreshConvs();
+        renderThread(true); scrollToEnd(false); refreshConvs(); if (outcome === 'done') readReply();
       });
     }
     async function reloadThread(conv) {
@@ -3285,10 +3601,10 @@
           if (r.notice) state.notices.set(msg.id, r.notice);
           state.messages = [...state.messages, msg];
         }
-        setBusy(false); renderThread(true); renderSidebar();
+        setBusy(false); renderThread(true); renderSidebar(); if (outcome === 'done') readReply();
       });
     }
-    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user') answerAgain(last, state.messages.length); }
+    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) generateImage(last.content.replace(IMAGE_CMD, '').trim(), { again: true }); else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
     function regenerate(reply, model) { const at = state.messages.indexOf(reply); if (at > 0) answerAgain(reply, at, model); }
     async function answerAgain(target, keep, model) {
       const conv = state.active; if (state.busy || !conv) return;
@@ -3313,6 +3629,7 @@
       const submit = () => {
         const content = [area.value.trim(), images].filter(Boolean).join('\n\n');
         if (!content && !m.files.length) return;
+        if (IMAGE_CMD.test(content)) { generateImage(content.replace(IMAGE_CMD, '').trim()); return; }
         ask({ content, files: m.files, replace: m });
       };
       area.addEventListener('keydown', (e) => {
@@ -3324,29 +3641,34 @@
         h('button', { class: 'btn sm primary', type: 'button', text: 'Send', on: { click: submit } }))));
       area.style.height = Math.min(area.scrollHeight + 4, 320) + 'px'; area.focus();
     }
-    async function generateImage(prompt) {
+    // again: the message is already in the chat, and only its picture is missing.
+    async function generateImage(prompt, { again = false } = {}) {
       if (!prompt) { toast('Describe the picture after /generate-image.'); return; }
-      state.sending = true; setBusy(true);
+      state.replyError = ''; state.sending = true; setBusy(true);
       let conv;
       try {
         conv = await ensureConversation();
         if (!state.temporary && isUntitled(conv.title)) { const title = titleFrom(prompt); await S().rename(conv, title); conv.title = title; renderSidebar(); }
-        const userMsg = await chatStore().append(conv, 'user', '/generate-image ' + prompt);
-        state.messages = [...state.messages, userMsg];
+        if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', '/generate-image ' + prompt)];
       } catch (err) { state.sending = false; setBusy(false); toast(err.message); return; }
-      renderThread();
+      const model = currentImageModel();
       const ph = placeholderNode('Generating image');
-      ph.content.replaceChildren(h('span', { class: 'muted', text: 'Generating image…' }));
-      state.liveNode = ph.node; $('thread').append(ph.node); scrollToEnd(true);
+      const label = h('span', { class: 'muted' });
+      ph.content.append(h('div', { class: 'wait-hint' }, label));
+      const t0 = Date.now();
+      const tick = () => { label.textContent = `Creating the image${model ? ' with ' + model.name : ''}… ${Math.round((Date.now() - t0) / 1000)}s`; };
+      tick(); const timer = setInterval(tick, 1000);
+      state.liveNode = ph.node; renderThread(); scrollToEnd(true);
+      const job = new AbortController(); state.imageJob = job;
       try {
-        const resp = await fetch('/api/images/generations', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+        const resp = await fetch('/api/images/generations', { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model: model?.id }) });
         if (!resp.ok) { const d = await resp.json().catch(() => ({})); throw new Error(d.error || `HTTP ${resp.status}`); }
         const dataURL = await readAsDataURL(await resp.blob());
         const ref = serverOwned() ? await remote.upload(dataURL) : dataURL;
         const saved = await chatStore().append(conv, 'assistant', `![${prompt.replace(/[[\]\n()]/g, '')}](${ref})`);
         state.messages = [...state.messages, saved];
-      } catch (err) { toast('Image failed: ' + err.message); }
-      finally { state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
+      } catch (err) { state.replyError = err.name === 'AbortError' ? 'Stopped.' : err.message; }
+      finally { clearInterval(timer); state.imageJob = null; state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
     }
 
     // ---------- Navigation & Views ----------
@@ -3376,20 +3698,60 @@
       show($('dotView'), view === 'dot');
       show($('spaceView'), view === 'space');
       show($('pluginsView'), view === 'plugins');
+      show($('logsView'), view === 'logs');
       show($('agentView'), view === 'agents');
       $('navDot').setAttribute('aria-current', view === 'dot' ? 'page' : 'false');
       $('navSpace').setAttribute('aria-current', view === 'space' ? 'page' : 'false');
       $('navPlugins').setAttribute('aria-current', view === 'plugins' ? 'page' : 'false');
       $('navAgents').setAttribute('aria-current', view === 'agents' ? 'page' : 'false');
+      $('navLogs').setAttribute('aria-current', view === 'logs' ? 'page' : 'false');
       updateTopbarChat();
       updateProjectBanner();
       renderSidebar();
       if (view === 'dot') refreshNotifications();
       if (view === 'space') refreshSpaceFiles();
       if (view === 'plugins') refreshPlugins();
+      if (view === 'logs') refreshLogs();
       if (view === 'agents') loadAgentsOnce();
       closeDrawer();
     }
+    // ---------- Logs ----------
+    const LOG_TEXT = {
+      gateway_starting: 'The app started', postgres_ready_and_migrated: 'The database is ready', gateway_shutting_down: 'The app is stopping',
+      interrupted_generations_recovered: 'Replies cut off by a restart were closed',
+      ollama_unreachable: 'Ollama did not answer a chat', list_models_failed: 'The model list could not be read from Ollama', context_length_failed: 'The model size could not be read from Ollama',
+      image_generation_failed: 'An image could not be made', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
+      chat_model_release_failed: 'The chat model could not be unloaded before an image', transcription_failed: 'A recording could not be transcribed', document_read_failed: 'A document could not be read',
+      data_key_invalid: 'The data key is missing or invalid, so authenticator apps are off', generation_save_failed: 'A reply could not be saved', generation_checkpoint_failed: 'A reply could not be saved while it was being written',
+      prompt_injection_signal_detected: 'A message or file contained text that tries to give the model orders',
+      'auth.login': 'Signed in', 'auth.login_passkey': 'Signed in with a passkey', 'auth.login_mfa': 'Signed in with a second step', 'auth.register': 'Created the account',
+      'auth.password_change': 'Changed the password', 'auth.password_reset': 'Reset the password', 'auth.logout_others': 'Signed out other devices',
+      'auth.totp_enable': 'Turned on the authenticator app', 'auth.totp_remove': 'Removed the authenticator app', 'auth.recovery_codes': 'Created new recovery codes',
+      'auth.passkey_add': 'Added a passkey', 'auth.passkey_remove': 'Removed a passkey', 'conversations.delete_all': 'Deleted all chats',
+      'agent.approve': 'Approved an agent step', 'agent.reject': 'Rejected an agent step',
+    };
+    const logText = (id) => LOG_TEXT[id] || (id.startsWith('agent.tool.') ? 'Used the tool ' + id.slice(11) : id.replace(/[._]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
+    let logs = null;
+    async function refreshLogs() {
+      try { logs = await api('/api/logs'); renderLogs(); }
+      catch (err) { $('logsList').replaceChildren(h('p', { class: 'empty-list', text: err.message })); }
+    }
+    function renderLogs() {
+      if (!logs) return;
+      const kind = $('logsKind').value;
+      const activity = kind === 'activity';
+      const rows = activity ? logs.activity.map((a) => ({ time: a.time, level: 'info', text: (a.agent ? a.agent + ': ' : '') + logText(a.action), detail: a.decision && a.agent ? 'decision: ' + a.decision : '' }))
+        : logs.app.filter((e) => kind === 'app' || e.level !== 'info').map((e) => ({ time: e.time, level: e.level, text: logText(e.event) + (e.count > 1 ? ` (${e.count} times)` : ''), detail: e.detail }));
+      $('logsNote').textContent = activity ? 'Sign-ins, security changes and agent steps of your account.'
+        : `Since the app started${logs.since ? ', ' + new Date(logs.since).toLocaleString() : ''}. Chats are never logged.${logs.admin ? '' : ' Only the admin account sees technical details.'}`;
+      $('logsList').replaceChildren(...(rows.length ? rows.map((e) => h('div', { class: 'log-row', role: 'listitem', 'data-level': e.level },
+        h('span', { class: 'log-dot', role: 'img', 'aria-label': e.level === 'error' ? 'Error' : e.level === 'warn' ? 'Warning' : 'Information' }), h('span', { text: e.text }), h('time', { datetime: e.time, text: new Date(e.time).toLocaleString() }),
+        e.detail ? h('pre', { text: e.detail }) : null)) : [h('p', { class: 'empty-list', text: activity ? 'Nothing yet.' : kind === 'app' ? 'No entries yet.' : 'No problems since the app started.' })]));
+    }
+    $('navLogs').addEventListener('click', () => setView('logs'));
+    $('logsKind').addEventListener('change', renderLogs);
+    $('logsRefresh').addEventListener('click', refreshLogs);
+
     $('navDot').addEventListener('click', () => setView('dot'));
     $('navSpace').addEventListener('click', () => setView('space'));
     $('navPlugins').addEventListener('click', () => setView('plugins'));
@@ -3446,6 +3808,7 @@
       document.querySelectorAll('#setNav [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
       SET_TABS.forEach((t) => show($('pane-' + t), t === name));
       if (name === 'usage') refreshUsage();
+      if (name === 'security') refreshSecurity();
       if (name === 'archived') refreshArchivedSettings();
       if (name === 'storage') refreshStorageSettings();
       if (name === 'plugins') refreshPlugins();
@@ -3510,6 +3873,9 @@
 
     // General / Profile / Notifications / Voice / Personalization controls
     $('setModel').addEventListener('change', (e) => { updatePrefs({ default_model: e.target.value }); renderModelControls(); });
+    $('setImageModel').addEventListener('change', (e) => updatePrefs({ image_model: e.target.value }));
+    $('setVoiceSend').addEventListener('change', (e) => { state.voicePrefs.auto_send = e.target.checked; queueSave(250); });
+    $('setVoiceReplies').addEventListener('change', (e) => { state.voicePrefs.read_replies = e.target.checked; queueSave(250); });
     $('setEnter').addEventListener('change', (e) => updatePrefs({ send_on_enter: e.target.checked }));
     $('setThinking').addEventListener('change', (e) => updatePrefs({ expand_thinking: e.target.checked }));
     $('setName').addEventListener('input', (e) => { state.profile = { ...state.profile, display_name: e.target.value.slice(0, 80) }; refreshAccount(); queueSave(450); });
@@ -3521,6 +3887,8 @@
       sel.replaceChildren(h('option', { value: '', text: 'System default' }), ...voices.map((v) => h('option', { value: v.name, text: `${v.name} (${v.lang})` })));
       sel.value = state.voicePrefs.voice_name || '';
       $('setVoiceRate').value = String(state.voicePrefs.rate || 1);
+      $('setVoiceSend').checked = !!state.voicePrefs.auto_send;
+      $('setVoiceReplies').checked = !!state.voicePrefs.read_replies;
     }
     $('setVoiceName').addEventListener('change', (e) => { state.voicePrefs.voice_name = e.target.value; queueSave(250); });
     $('setVoiceRate').addEventListener('change', (e) => { state.voicePrefs.rate = Number(e.target.value) || 1; queueSave(250); });
@@ -3647,7 +4015,9 @@
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'u' && $('settingsScreen').hidden) { e.preventDefault(); $('fileInput').click(); }
       else if (mod && !e.shiftKey && e.key === ',') { e.preventDefault(); if ($('settingsScreen').hidden) openSettings('appearance'); else closeSettings(); }
       else if (e.key === 'Escape') {
-        if (openMenuEl) closeMenu();
+        if (document.querySelector('dialog[open]')) return; // the browser closes the dialog, and only that
+        if (mic) stopMic(true);
+        else if (openMenuEl) closeMenu();
         else if (!$('settingsScreen').hidden) closeSettings();
         else closeDrawer();
       }
@@ -3662,6 +4032,8 @@
       try {
         const d = await (await fetch('/api/health', { credentials: 'same-origin' })).json();
         const cls = d.status === 'ready' ? 'ok' : d.status === 'degraded' ? 'warn' : 'bad';
+        if (checkHealth.ollama && checkHealth.ollama !== 'ok' && d.ollama === 'ok' && state.user) loadModels(); // it just came back
+        checkHealth.ollama = d.ollama;
         dot.className = 'health ' + cls;
         dot.title = `Gateway ${d.status} · Ollama ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis}`;
         $('aboutHealth').textContent = `Gateway ${d.status} · Ollama ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis} · Default model ${d.default_model}`;
@@ -3731,7 +4103,7 @@
     function markInvalid(input, bad) { const f = input.closest('.field'); if (!f) return; f.classList.toggle('invalid', !!bad); if (bad) setTimeout(() => f.classList.remove('invalid'), 600); }
     function setBusyBtn(btn, busy) { btn.disabled = busy; btn.classList.toggle('loading', busy); }
     async function withBusy(btn, fn) { setBusyBtn(btn, true); try { await fn(); } finally { setBusyBtn(btn, false); } }
-    const PANES = { signin: 'paneSignin', signup: 'paneSignup', forgot: 'paneForgot', reset: 'paneReset' };
+    const PANES = { signin: 'paneSignin', mfa: 'paneMfa', signup: 'paneSignup', forgot: 'paneForgot', reset: 'paneReset' };
     function showView(name) {
       for (const [key, id] of Object.entries(PANES)) $(id).hidden = key !== name;
       const pane = $(PANES[name]);
@@ -3763,10 +4135,157 @@
       if (!password) { markInvalid($('loginPassword'), true); return setMsg($('loginMsg'), 'Enter your password.', 'error'); }
       setMsg($('loginMsg'), '');
       withBusy($('loginBtn'), async () => {
-        try { const user = await api('/api/auth/login', 'POST', { email: email.toLowerCase(), password }); $('loginPassword').value = ''; enterApp(user); }
+        try {
+          const user = await api('/api/auth/login', 'POST', { email: email.toLowerCase(), password });
+          $('loginPassword').value = '';
+          if (user.mfa) startSecondStep(user.mfa); else enterApp(user);
+        }
         catch (err) { setMsg($('loginMsg'), err.status === 401 ? 'That email and password do not match.' : err.message, 'error'); }
       });
     });
+    // Passkeys: Touch ID, Face ID or a security key. Browsers allow them on localhost, not on 127.0.0.1.
+    const passkeysHere = () => 'PublicKeyCredential' in window && !/^[\d.]+$|^\[/.test(location.hostname);
+    const localhostURL = () => `http://localhost${location.port ? ':' + location.port : ''}/`;
+    const fromB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+    const toB64 = (buf) => btoa(Array.from(new Uint8Array(buf), (b) => String.fromCharCode(b)).join(''));
+    const passkeyError = (err) => (err.name === 'NotAllowedError' ? 'Cancelled, or no passkey was found.' : err.name === 'InvalidStateError' ? 'This device already has a passkey for your account.' : err.message);
+    async function usePasskey(step) {
+      const cred = await navigator.credentials.get({ publicKey: {
+        challenge: fromB64(step.challenge), rpId: step.rp_id, userVerification: 'required', timeout: 120000,
+        allowCredentials: (step.credential_ids || []).map((id) => ({ type: 'public-key', id: fromB64(id) })),
+      } });
+      return api('/api/auth/login/passkey', 'POST', {
+        ticket: step.ticket, credential_id: toB64(cred.rawId), client_data_json: toB64(cred.response.clientDataJSON),
+        authenticator_data: toB64(cred.response.authenticatorData), signature: toB64(cred.response.signature),
+      });
+    }
+    $('passkeyLoginBtn').addEventListener('click', () => withBusy($('passkeyLoginBtn'), async () => {
+      setMsg($('loginMsg'), '');
+      try { enterApp(await usePasskey(await api('/api/auth/login/passkey/options', 'POST', {}))); }
+      catch (err) { setMsg($('loginMsg'), passkeyError(err), 'error'); }
+    }));
+    let secondStep = null;
+    function startSecondStep(step) {
+      secondStep = step;
+      const usable = step.passkey && step.passkey_usable && passkeysHere();
+      show($('mfaForm'), step.totp || step.recovery); show($('mfaPasskeyBtn'), usable); show($('mfaHostHint'), step.passkey && !usable);
+      $('mfaHostLink').href = localhostURL();
+      $('mfaCode').placeholder = step.totp ? '6-digit or recovery code' : 'Recovery code';
+      $('mfaCode').value = ''; setMsg($('mfaMsg'), '');
+      showView('mfa');
+      if (usable && !step.totp) $('mfaPasskeyBtn').click();
+    }
+    function secondStepFailed(err) {
+      if (err.code === 'expired') { showView('signin'); setMsg($('loginMsg'), 'That took too long. Sign in again.', 'error'); return; }
+      show($('mfaForm'), true); setMsg($('mfaMsg'), passkeyError(err), 'error');
+    }
+    $('mfaForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = $('mfaCode').value.trim();
+      if (!code) { markInvalid($('mfaCode'), true); return; }
+      withBusy($('mfaBtn'), async () => {
+        try { const user = await api('/api/auth/login/code', 'POST', { ticket: secondStep.ticket, code }); $('mfaCode').value = ''; enterApp(user); }
+        catch (err) { $('mfaCode').select(); secondStepFailed(err); }
+      });
+    });
+    $('mfaPasskeyBtn').addEventListener('click', () => withBusy($('mfaPasskeyBtn'), async () => {
+      try { enterApp(await usePasskey(secondStep)); } catch (err) { secondStepFailed(err); }
+    }));
+    show($('passkeyLoginBtn'), passkeysHere());
+
+    // Security settings. The server asks for the password again before each change, unless it was just used.
+    function askPassword() {
+      return new Promise((resolve, reject) => {
+        const dlg = $('reauthDlg'); let ok = false;
+        $('reauthPass').value = ''; setFormMsg('reauthMsg', '');
+        $('reauthForm').onsubmit = (e) => {
+          e.preventDefault();
+          withBusy($('reauthBtn'), async () => {
+            try { await api('/api/auth/reauth', 'POST', { password: $('reauthPass').value }); ok = true; dlg.close(); }
+            catch (err) { setFormMsg('reauthMsg', err.message, true); $('reauthPass').select(); }
+          });
+        };
+        dlg.addEventListener('close', () => { $('reauthPass').value = ''; if (ok) resolve(); else reject(Object.assign(new Error('cancelled'), { cancelled: true })); }, { once: true });
+        dlg.showModal(); $('reauthPass').focus();
+      });
+    }
+    async function secured(path, method, body) {
+      try { return await api(path, method, body); }
+      catch (err) { if (err.code !== 'reauth') throw err; await askPassword(); return api(path, method, body); }
+    }
+    const securityAction = (fn) => async () => { try { await fn(); } catch (err) { if (!err.cancelled) toast(passkeyError(err)); } await refreshSecurity(); };
+    let mfa = null;
+    async function refreshSecurity() {
+      const signedIn = state.mode === 'remote' && !!state.user;
+      if (!signedIn) return;
+      try { mfa = await api('/api/auth/mfa'); } catch (err) { $('mfaState').textContent = err.message; return; }
+      const on = mfa.totp || mfa.passkeys.length > 0;
+      $('mfaState').textContent = on ? 'On. Your password alone no longer signs you in.' : 'Off. Add one of these so that a stolen password is not enough.';
+      $('totpBtn').textContent = mfa.totp ? 'Remove' : 'Set up'; $('totpBtn').classList.toggle('danger', mfa.totp);
+      $('totpBtn').disabled = !mfa.totp_available && !mfa.totp;
+      $('totpHint').textContent = mfa.totp ? 'On' : mfa.totp_available ? '6-digit codes from an app such as Google Authenticator or 1Password' : 'Needs the data key: run host/install.sh';
+      $('passkeyHint').replaceChildren(...(passkeysHere() ? ['Sign in with your fingerprint, face or a security key']
+        : ['Browsers allow this only on ', h('a', { href: localhostURL(), text: 'the localhost address' }), ' of this app. You sign in there once.']));
+      $('passkeyAddBtn').disabled = !passkeysHere();
+      $('passkeyList').replaceChildren(...mfa.passkeys.map((p) => h('div', { class: 'item-row' }, h('div', { class: 'item-main' },
+        h('div', { class: 'item-title', text: p.name }),
+        h('div', { class: 'item-sub', text: `Added ${new Date(p.created_at).toLocaleDateString()} · ${p.last_used_at ? 'last used ' + new Date(p.last_used_at).toLocaleString() : 'not used yet'}` })),
+        h('button', { class: 'btn sm danger', type: 'button', text: 'Remove', 'aria-label': 'Remove ' + p.name, on: { click: () => openConfirm('Remove passkey', `${p.name} will no longer sign you in.`, securityAction(() => secured('/api/auth/passkeys/' + p.id, 'DELETE')), 'Remove') } }))));
+      show($('recoveryRow'), on);
+      $('recoveryHint').textContent = `${mfa.recovery_left} of 10 left. New codes replace the old ones.`;
+    }
+    function showCodes(codes) {
+      if (!codes || !codes.length) return;
+      $('codesList').replaceChildren(...codes.map((c) => h('span', { text: c })));
+      $('codesCopy').onclick = async () => { if (await copyText(codes.join('\n'))) toast('Recovery codes copied'); };
+      $('codesSave').onclick = () => download('eminentai-recovery-codes.txt', codes.join('\n') + '\n', 'text/plain');
+      $('codesDlg').addEventListener('close', () => $('codesList').replaceChildren(), { once: true });
+      $('codesDlg').showModal();
+    }
+    function drawQR(rows) {
+      show($('totpQr'), !!rows);
+      if (!rows) return;
+      const canvas = $('totpQr').querySelector('canvas'); const scale = Math.max(3, Math.floor(176 / rows.length));
+      canvas.width = canvas.height = rows.length * scale;
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#000';
+      rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') ctx.fillRect(x * scale, y * scale, scale, scale); }));
+    }
+    $('totpBtn').addEventListener('click', () => {
+      if (mfa && mfa.totp) { openConfirm('Remove authenticator app', 'Its codes will no longer work for signing in.', securityAction(() => secured('/api/auth/mfa/totp', 'DELETE')), 'Remove'); return; }
+      securityAction(async () => {
+        const setup = await secured('/api/auth/mfa/totp/setup', 'POST', {});
+        drawQR(setup.qr); $('totpKey').textContent = setup.key.match(/.{1,4}/g).join(' ');
+        $('totpCode').value = ''; setFormMsg('totpMsg', ''); $('totpDlg').showModal(); $('totpCode').focus();
+      })();
+    });
+    $('totpDlg').addEventListener('close', () => { $('totpKey').textContent = ''; const c = $('totpQr').querySelector('canvas'); c.width = c.height = 0; });
+    $('totpForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      withBusy($('totpSubmit'), async () => {
+        try {
+          const done = await secured('/api/auth/mfa/totp/enable', 'POST', { code: $('totpCode').value });
+          $('totpDlg').close(); showCodes(done.recovery_codes); toast('Authenticator app is on'); refreshSecurity();
+        } catch (err) { if (!err.cancelled) setFormMsg('totpMsg', err.message, true); $('totpCode').select(); }
+      });
+    });
+    $('passkeyAddBtn').addEventListener('click', securityAction(async () => {
+      const o = await secured('/api/auth/passkeys/options', 'POST', {});
+      const cred = await navigator.credentials.create({ publicKey: {
+        challenge: fromB64(o.challenge), rp: { id: o.rp_id, name: 'EminentAI Local' },
+        user: { id: fromB64(o.user_id), name: o.user_name, displayName: state.profile.display_name || o.user_name },
+        pubKeyCredParams: [{ type: 'public-key', alg: o.algorithm }], excludeCredentials: o.exclude.map((id) => ({ type: 'public-key', id: fromB64(id) })),
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, attestation: 'none', timeout: 120000,
+      } });
+      const where = cred.authenticatorAttachment === 'platform' ? (/Mac/.test(navigator.platform) ? 'This Mac (Touch ID)' : 'This device') : 'Phone or security key';
+      const done = await secured('/api/auth/passkeys', 'POST', {
+        ticket: o.ticket, name: where, client_data_json: toB64(cred.response.clientDataJSON),
+        authenticator_data: toB64(cred.response.getAuthenticatorData()), public_key: toB64(cred.response.getPublicKey()),
+      });
+      showCodes(done.recovery_codes); toast('Passkey added');
+    }));
+    $('recoveryBtn').addEventListener('click', () => openConfirm('Create new recovery codes', 'Your old recovery codes stop working.', securityAction(async () => {
+      showCodes((await secured('/api/auth/mfa/recovery-codes', 'POST', {})).recovery_codes);
+    }), 'Create'));
     $('signupForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const email = $('signupEmail').value.trim(); const password = $('signupPassword').value;
@@ -3829,7 +4348,7 @@
       show($('authScreen'), false); show($('sharedView'), false); show($('app'), true);
       await loadSettings();
       refreshAccount();
-      await Promise.all([loadModels(), refreshProjects(), refreshConvs(), refreshPlugins(), refreshNotifications()]);
+      await Promise.all([loadModels(), loadSkills(), refreshProjects(), refreshConvs(), refreshPlugins(), refreshNotifications()]);
       renderThread(); setView('chat'); updateSendEnabled(); $('prompt').focus();
       const id = pathConv();
       if (id) { await openConv(id, { fromHistory: true }); if (!state.active) setPath(null, true); }

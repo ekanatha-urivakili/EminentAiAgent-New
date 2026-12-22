@@ -36,6 +36,8 @@ func newImageServer(t *testing.T, e image.Engine) *client {
 	return newClient(t, ts.URL)
 }
 
+func (f engineFunc) Models(context.Context) []image.Model { return []image.Model{{ID: "fake"}} }
+
 // register creates an account and returns its signed-in client.
 func register(t *testing.T, base, email string) *client {
 	t.Helper()

@@ -29,3 +29,13 @@ curl -fsS --max-time 2 http://127.0.0.1:11434/api/version && echo "" || echo "  
 echo "6. Checking WORKSPACE_ROOT..."
 ROOT="$(sed -n 's/^WORKSPACE_ROOT=//p' .env 2>/dev/null || true)"
 if [ -d "${ROOT:-.}" ]; then echo "  [OK] ${ROOT:-.}"; else echo "  [WARN] ${ROOT} does not exist; agents cannot start"; fi
+
+echo "7. Checking images and voice input..."
+HOME_DIR="${ENGINE_HOME:-$HOME/Library/Application Support/EminentAI}"
+if [ ! -x "$HOME_DIR/bin/host-bridge" ]; then
+  echo "  [--] Not set up. To add them: bash host/engines.sh"
+elif [ -f secrets/bridge_token ]; then
+  # The token goes in through stdin, so that it does not show up in the process list.
+  printf 'header = "Authorization: Bearer %s"\n' "$(cat secrets/bridge_token)" \
+    | curl -fsS --max-time 2 -K - http://127.0.0.1:5211/v1/status || echo "  [WARN] Host bridge not reachable; run ./.start.sh"
+fi

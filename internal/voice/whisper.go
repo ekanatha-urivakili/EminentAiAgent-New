@@ -8,8 +8,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"regexp"
 	"strings"
-	"time"
 )
 
 // WhisperClient sends bounded audio recordings to native whisper.cpp (whisper-server).
@@ -18,12 +18,9 @@ type WhisperClient struct {
 	client  *http.Client
 }
 
-// NewWhisperClient creates a client for native whisper-server.
-func NewWhisperClient(baseURL string) *WhisperClient {
-	return &WhisperClient{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		client:  &http.Client{Timeout: 60 * time.Second},
-	}
+// NewWhisperClient creates a client for native whisper-server. The HTTP client may add authentication.
+func NewWhisperClient(baseURL string, client *http.Client) *WhisperClient {
+	return &WhisperClient{baseURL: strings.TrimRight(baseURL, "/"), client: client}
 }
 
 // Transcribe uploads audio bytes to whisper-server /inference and returns the plain transcript.
@@ -57,8 +54,7 @@ func (c *WhisperClient) Transcribe(ctx context.Context, filename string, audio [
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return "", fmt.Errorf("whisper status %d: %s", resp.StatusCode, bytes.TrimSpace(b))
+		return "", fmt.Errorf("whisper status %d", resp.StatusCode)
 	}
 	var out struct {
 		Text string `json:"text"`
@@ -66,7 +62,19 @@ func (c *WhisperClient) Transcribe(ctx context.Context, filename string, audio [
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return "", fmt.Errorf("decode whisper transcript: %w", err)
 	}
-	return strings.TrimSpace(out.Text), nil
+	return cleanTranscript(out.Text), nil
+}
+
+// soundTag matches what Whisper writes for audio without speech, such as [BLANK_AUDIO] or (music).
+var soundTag = regexp.MustCompile(`[\[(*][A-Za-z_ ]+[\])*]`)
+
+// cleanTranscript joins the lines, and returns nothing when only sound tags were heard.
+func cleanTranscript(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if strings.Trim(soundTag.ReplaceAllString(text, ""), " .") == "" {
+		return ""
+	}
+	return text
 }
 
 // ExtractCompleteSentences splits accumulated streamed text into speakable sentences

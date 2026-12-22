@@ -61,10 +61,11 @@ EminentAI Local separates the browser-facing Go gateway, internal data services,
 ```mermaid
 flowchart TB
     subgraph Host["macOS Host (Loopback Only)"]
-        Browser["🌐 Browser UI\n(127.0.0.1:5210)"]
+        Browser["🌐 Browser UI\n(localhost:5210)"]
         CLI["💻 CLI Agent\n(cmd/agent)"]
         Ollama["🧠 Native Ollama\n(127.0.0.1:11434 · qwen3.5:4b)"]
-        SD["🎨 Optional sd-server\n(IMAGE_BACKEND_URL)"]
+        Bridge["🌉 host-bridge\n(127.0.0.1:5211 · token)"]
+        SD["🎨 sd-server / 🎙️ whisper-server\n(on demand, stopped when idle)"]
     end
 
     subgraph EdgeNet["Docker Network: edge"]
@@ -86,7 +87,8 @@ flowchart TB
     Browser -->|HTTP / SSE| Gateway
     CLI -->|Inference| Ollama
     Gateway -->|Admission Lease + Streaming| Ollama
-    Gateway -.->|Optional /generate-image| SD
+    Gateway -.->|Images and voice input| Bridge
+    Bridge -.->|Starts and stops| SD
     Gateway -->|pgx / SQL| Postgres
     Gateway -->|Transient State| Redis
     Gateway -->|SMTP :1025| Mailpit
@@ -137,18 +139,52 @@ flowchart TB
 What `./.start.sh` automates:
 1. **Docker check** — verifies Docker CLI, daemon, and Compose v2 are online; notifies you (terminal + macOS notification) if Docker is not running.
 2. **Bootstrap** — runs `host/install.sh` automatically if `.env` or any file in `secrets/` is missing.
-3. **Ollama check** — verifies Ollama is reachable on `127.0.0.1:11434` and checks whether `DEFAULT_MODEL` is pulled; warns and notifies if Ollama is offline.
+3. **Ollama check** — verifies Ollama is reachable on `127.0.0.1:11434` and checks whether `DEFAULT_MODEL` is pulled; opens the Ollama app if it is not running, and warns if it stays offline.
 4. **Port cleanup** — cleanly stops conflicting containers or local processes holding `GATEWAY_PORT` (and `MAILPIT_UI_PORT` when enabled) without disrupting Docker Desktop.
-5. **Starts all services** — brings up core services plus `workspace` and `mcp` profiles and waits for `/livez` readiness.
+5. **Host bridge** — starts it for images and voice input, if `host/engines.sh` has been run.
+6. **Starts all services** — brings up core services plus `workspace` and `mcp` profiles and waits for `/livez` readiness.
 
 ```bash
-./.start.sh --build        # Rebuild Docker images before starting
+./.start.sh --build        # Rebuild the Docker images and the host bridge before starting
 ./.start.sh --mailpit-ui   # Also expose Mailpit web UI at http://127.0.0.1:18025
 ./.start.sh --no-profiles  # Start only core services (skip workspace-runner & mcp-runner)
 ./.start.sh --help         # Show usage options
 ```
 
-Open **http://127.0.0.1:5210** in your browser.
+Open **http://localhost:5210** in your browser. `http://127.0.0.1:5210` also works, except for Touch ID and passkeys: browsers do not allow those on an IP address.
+
+### Images and Voice Input (optional)
+
+```bash
+bash host/engines.sh          # everything, about 9.7 GB; or pick: flux, z-image, voice
+./.start.sh
+```
+
+Ollama removed image generation in v0.32.6, so image models that you pulled with Ollama cannot run there. This script sets up [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead, checks each download against a pinned SHA-256 and builds `cmd/host-bridge`. The bridge starts an engine only when it is needed and stops it when idle. The chat model is unloaded while an image is made, so the next reply takes a little longer to start.
+
+### Slash Commands
+
+Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
+
+### Logs
+
+**Logs** in the left menu lists app problems since the last start (the newest 500 entries, kept in memory) and your own sign-ins, security changes and agent steps. Only the admin account sees technical details. The full log is in `docker compose logs gateway`, and the host bridge writes to `~/Library/Application Support/EminentAI/bridge.log`.
+
+### Two-Step Verification
+
+**Settings → Security** adds an authenticator app (TOTP), or a passkey that uses Touch ID, Face ID or a security key. Macs have Touch ID; Face ID needs an iPhone or iPad. Keep the 10 recovery codes: each signs you in once. The authenticator secrets are encrypted with `secrets/data_key`, so back that file up together with the database.
+
+If you lose your phone, your passkeys and your recovery codes, turn the second step off from this Mac:
+
+```bash
+docker compose exec -T postgres psql -U eai_app -d eminentai -v email=you@example.com <<'SQL'
+BEGIN;
+DELETE FROM user_mfa WHERE user_id = (SELECT id FROM users WHERE email = :'email');
+DELETE FROM mfa_recovery_codes WHERE user_id = (SELECT id FROM users WHERE email = :'email');
+DELETE FROM passkeys WHERE user_id = (SELECT id FROM users WHERE email = :'email');
+COMMIT;
+SQL
+```
 
 ### Manual Setup & Diagnostics
 
@@ -211,9 +247,9 @@ go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for
 | `WORKSPACE_ROOT` | Repo root | Host directory mounted into `workspace-runner` |
 | `DEFAULT_MODEL` | `qwen3.5:4b` | Default Ollama model for chat and agents |
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers |
-| `HOST_BRIDGE_URL` | `http://host.docker.internal:5211` | Optional native host bridge (`cmd/host-bridge`) |
+| `HOST_BRIDGE_URL` | `http://host.docker.internal:5211` | Native host bridge (`cmd/host-bridge`) for images and voice input |
 | `SETUP_TOKEN` | *(empty)* | Optional token required to create the first admin account |
-| `IMAGE_BACKEND_URL` | *(empty)* | Optional `stable-diffusion.cpp` `sd-server` URL for `/generate-image` |
+| `IMAGE_BACKEND_URL` | *(empty)* | Your own `stable-diffusion.cpp` `sd-server` for `/generate-image`, instead of the host bridge |
 | `MAILPIT_UI_PORT` | `18025` | Loopback port for Mailpit UI when `compose.mailpit-ui.yaml` is active |
 
 ---
@@ -268,24 +304,31 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── doc-runner/            # Network-less PDF/DOCX extraction service
 │   ├── workspace-runner/      # Network-less sandboxed workspace tool runner
 │   ├── mcp-runner/            # MCP connector runner
-│   ├── host-bridge/           # Native macOS host bridge
+│   ├── host-bridge/           # Native macOS helper that runs the image and voice engines
 │   └── agent/                 # Standalone CLI agent runner
 ├── host/
 │   ├── install.sh             # Generates .env and local secrets/
+│   ├── engines.sh             # Sets up the image and voice engines and builds the host bridge
 │   └── doctor.sh              # Environment and health diagnostics
 ├── internal/
 │   ├── admission/             # Single-model GPU/inference lease controller
+│   ├── applog/                # Recent log entries for the Logs page
 │   ├── agent/ & agents/       # Agent runtime, 12-role catalog, planner & toolbox
-│   ├── auth/                  # Password hashing & session management
+│   ├── auth/                  # Password hashing, sessions & authenticator codes
 │   ├── chat/                  # Streaming generation manager & event ring
 │   ├── config/                # Env & Docker secret config loader
 │   ├── docs/                  # PDF/DOCX parsers & doc-runner client
 │   ├── guardrails/            # Untrusted-content wrapping & strict JSON decoding
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
-│   ├── image/                 # Optional sd-server adapter
+│   ├── hostbridge/ & hostengine/ # Bridge client, and the engine supervisor inside the bridge
+│   ├── image/                 # Image model catalog & sd-server adapter
 │   ├── policy/                # Tool & human-approval policy engine
 │   ├── prompt/                # Context-window budgeting & prompt assembly
+│   ├── qr/                    # QR codes for authenticator setup
+│   ├── skills/                # Slash commands that guide one reply
 │   ├── store/                 # PostgreSQL pgx data layer
+│   ├── voice/                 # Voice input checks & whisper-server adapter
+│   ├── webauthn/              # Passkey verification
 │   ├── webtools/              # Hardened web fetcher
 │   └── workspace/             # Sandboxed workspace client/server
 └── migrations/                # Embedded PostgreSQL schema migrations

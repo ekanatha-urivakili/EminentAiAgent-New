@@ -20,8 +20,10 @@ import (
 
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/agents"
+	"github.com/eminentai/eminentai-local/internal/applog"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/crypto"
 	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
@@ -50,9 +52,10 @@ func inlineScriptHash(page []byte) string {
 const (
 	maxImageBytes    = 8 << 20                                    // base64 image payload allowed per generation request
 	maxStatelessBody = maxImageBytes + 2*guardrails.MaxInputBytes // also holds the documents of the chat
-	bodyReadTimeout  = 30 * time.Second                           // slow-body protection for mutating requests
 	sseWriteTimeout  = 15 * time.Second                           // drops SSE subscribers that stop reading
 )
+
+var bodyReadTimeout = 30 * time.Second // slow-body protection for mutating requests; changed in tests
 
 // HealthChecker abstracts dependency readiness checks.
 type HealthChecker interface {
@@ -61,21 +64,25 @@ type HealthChecker interface {
 
 // Server wires all HTTP/SSE routes and security middleware.
 type Server struct {
-	cfg     config.Config
-	logger  *slog.Logger
-	manager *chat.Manager
-	ctrl    *admission.Controller
-	ollama  HealthChecker
-	db      *store.DB
-	redis   *redisx.Client
-	mailer  *mail.Client
-	agents  *agents.Manager
-	images  image.Engine
-	docs    DocumentReader
-	docLane chan struct{} // bounds memory held by large uploads
-	mux     *http.ServeMux
-	origins map[string]struct{}
-	hosts   map[string]struct{}
+	cfg        config.Config
+	logger     *slog.Logger
+	manager    *chat.Manager
+	ctrl       *admission.Controller
+	ollama     HealthChecker
+	db         *store.DB
+	redis      *redisx.Client
+	mailer     *mail.Client
+	agents     *agents.Manager
+	images     image.Engine
+	voice      Transcriber
+	voiceReady func(context.Context) bool
+	vault      *crypto.Vault // seals authenticator secrets; nil disables authenticator apps
+	docs       DocumentReader
+	logs       *applog.Log   // recent entries for the Logs page; nil shows only activity
+	docLane    chan struct{} // bounds memory held by large uploads
+	mux        *http.ServeMux
+	origins    map[string]struct{}
+	hosts      map[string]struct{}
 }
 
 // WithPersistence attaches PostgreSQL, transient Redis, and Mailpit SMTP to the server.
@@ -89,6 +96,12 @@ func (s *Server) WithPersistence(db *store.DB, rdb *redisx.Client, mailer *mail.
 // WithImages enables the /generate-image route with the given image engine.
 func (s *Server) WithImages(e image.Engine) *Server {
 	s.images = e
+	return s
+}
+
+// WithVault enables authenticator apps. The vault seals their secrets.
+func (s *Server) WithVault(v *crypto.Vault) *Server {
+	s.vault = v
 	return s
 }
 
@@ -201,9 +214,26 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/auth/forgot-password", s.handleAuthForgotPassword)
 	s.mux.HandleFunc("POST /api/auth/reset-password", s.handleAuthResetPassword)
 
+	// Second sign-in step: authenticator app, passkeys and recovery codes
+	s.mux.HandleFunc("POST /api/auth/login/code", s.handleLoginCode)
+	s.mux.HandleFunc("POST /api/auth/login/passkey/options", s.handlePasskeyLoginOptions)
+	s.mux.HandleFunc("POST /api/auth/login/passkey", s.handlePasskeyLogin)
+	s.mux.HandleFunc("POST /api/auth/reauth", s.handleReauth)
+	s.mux.HandleFunc("GET /api/auth/mfa", s.handleGetMFA)
+	s.mux.HandleFunc("POST /api/auth/mfa/totp/setup", s.handleTOTPSetup)
+	s.mux.HandleFunc("POST /api/auth/mfa/totp/enable", s.handleTOTPEnable)
+	s.mux.HandleFunc("DELETE /api/auth/mfa/totp", s.handleTOTPRemove)
+	s.mux.HandleFunc("POST /api/auth/mfa/recovery-codes", s.handleRecoveryCodes)
+	s.mux.HandleFunc("POST /api/auth/passkeys/options", s.handlePasskeyOptions)
+	s.mux.HandleFunc("POST /api/auth/passkeys", s.handlePasskeyCreate)
+	s.mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.handlePasskeyDelete)
+
 	// Phase 2 Conversation Tree & FTS routes
 	s.mux.HandleFunc("POST /api/images/generations", s.handleImageGeneration)
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
+	s.mux.HandleFunc("GET /api/skills", s.handleListSkills)
+	s.mux.HandleFunc("GET /api/logs", s.handleListLogs)
+	s.mux.HandleFunc("POST /api/voice/transcriptions", s.handleTranscribe)
 
 	s.mux.HandleFunc("GET /api/conversations", s.handleListConversations)
 	s.mux.HandleFunc("POST /api/conversations", s.handleCreateConversation)

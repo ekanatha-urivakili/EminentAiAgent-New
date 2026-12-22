@@ -260,7 +260,7 @@ EminentAiAgent-New/
     workspace-runner/           # Sandboxed file/shell/zip RPC over Unix socket (network_mode: none)
     doc-runner/                 # PDF/DOCX text extraction over its own Unix socket (network_mode: none, no mounts)
     mcp-runner/                 # Isolated MCP stdio/Streamable HTTP connector host (profile: mcp)
-    host-bridge/                # Native macOS ARM64 LaunchAgent adapter
+    host-bridge/                # Native macOS ARM64 engine supervisor, started by .start.sh
     importer/                   # One-time read-only SQLite -> PostgreSQL migration CLI
   internal/
     httpapi/                    # Same-origin handlers, SSE, CSRF/Origin, idempotency
@@ -486,7 +486,9 @@ flowchart LR
   G --> H["Offer idle chat rewarm"]
 ```
 
-Use Ollama's vision API for supported image analysis and keep dedicated installed vision models selectable. The infographic flow validates prompt intent, can analyze a supplied reference and produces a structured briefing, then submits an exclusive image job. Prefer testing a native `stable-diffusion.cpp` adapter with pinned engine/model and capability discovery. The legacy source uses experimental Ollama image tags and the binding on the chosen Ollama version needs verification. FLUX.2 klein 4B is a candidate subject to its full encoder, decoder, resolution and license set passing the memory gate. Include a lower-footprint candidate and gate image launch on available headroom. Stream actual engine progress when available and show its current stage otherwise. After terminal/cancel, confirm engine memory release, commit the image artifact if complete, and offer chat rewarm when idle. [Image server API](https://github.com/leejet/stable-diffusion.cpp/blob/master/examples/server/api.md) · [FLUX.2 integration](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md)
+Use Ollama's vision API for supported image analysis and keep dedicated installed vision models selectable. The infographic flow validates prompt intent, can analyze a supplied reference and produces a structured briefing, then submits an exclusive image job. Prefer testing a native `stable-diffusion.cpp` adapter with pinned engine/model and capability discovery. The legacy source uses experimental Ollama image tags and the binding on the chosen Ollama version needs verification. FLUX.2 klein 4B is a candidate subject to its full encoder, decoder, resolution and license set passing the memory gate. Include a lower-footprint candidate and gate image launch on available headroom. Stream actual engine progress when available and show its current stage otherwise. After terminal/cancel, confirm engine memory release, commit the image artifact if complete, and offer chat rewarm when idle.
+
+**As built:** Ollama 0.32.6 removed image generation, so images use `sd-server` only. `cmd/host-bridge` starts it on demand and stops it after each job. The catalog in `internal/image/models.go` holds FLUX.2 Klein 4B and Z-Image Turbo, which share one text encoder. The gateway holds the GPU lease, unloads the resident chat model first and stops the image engine before it releases the lease. The infographic flow is not built. [Image server API](https://github.com/leejet/stable-diffusion.cpp/blob/master/examples/server/api.md) · [FLUX.2 integration](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md)
 
 ### LLD-09 Voice
 
@@ -500,6 +502,8 @@ flowchart LR
 ```
 
 Preserve microphone dictation, `whisper` health/start and multipart transcription plus read-aloud/voice replies. Use localhost browser permissions or validated Tauri WKWebView permissions, explicit capture controls, bounded audio duration/bytes, native `whisper.cpp` and the active conversation's regular chat pipeline. Default to the existing browser speech experience where a verified local voice is available. Offer a tested native macOS voice adapter as a local fallback. Add incremental sentence playback and barge-in behind a capability flag with a separate acceptance test. The legacy SignalR endpoint contains placeholder handlers and has no in-repo web client. Track live audio/video as scaffold parity, with any replacement protocol enabled only after a real client and OS permissions pass testing. [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+
+**As built:** the browser converts a recording to 16 kHz mono WAV and posts it to `POST /api/voice/transcriptions`, so the server never decodes a media format. `cmd/host-bridge` runs `whisper-server` on demand. Audio is not stored. There are no `/api/whisper/*` routes.
 
 ### LLD-10 Jobs, CVs and notifications
 
@@ -917,6 +921,8 @@ sequenceDiagram
 ```
 
 ### SD-12 Account setup, sign-in and Mailpit reset
+
+**As built, beyond the diagram:** an account can add a second step: authenticator codes (TOTP), passkeys and recovery codes. A correct password then returns `202` with a short-lived ticket instead of a session. A passkey can also sign in alone, because it always checks the fingerprint, face or PIN. Changing any of these needs a recent password. A password reset does not remove the second step.
 
 ```mermaid
 sequenceDiagram
