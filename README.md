@@ -1,0 +1,300 @@
+<div align="center">
+
+<img src="docs/assets/banner.png" alt="EminentAI Local Banner" width="100%" />
+
+<br />
+
+# EminentAI Local
+
+**A local-first AI chat and multi-role agent platform built in Go, running in hardened Docker containers alongside native Ollama.**
+
+<p>
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.26+" />
+  <img src="https://img.shields.io/badge/Docker_Compose-Hardened-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Compose" />
+  <img src="https://img.shields.io/badge/Ollama-Local_LLM-000000?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama" />
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge" alt="MIT License" />
+</p>
+
+<p>
+  <a href="#-live-preview">Live Preview</a> •
+  <a href="#-features">Features</a> •
+  <a href="#-high-level-design-hld">High-Level Design</a> •
+  <a href="#-quick-start">Quick Start</a> •
+  <a href="#-built-in-agents">Agents</a> •
+  <a href="#%EF%B8%8F-configuration">Configuration</a> •
+  <a href="#-development--testing">Development</a>
+</p>
+
+</div>
+
+---
+
+## 🎬 Live Preview
+
+<div align="center">
+  <img src="docs/assets/demo.gif" alt="EminentAI Local UI Walkthrough — Login, Chat Workspace, Agents, Plugins, Dot Notifications, and Settings" width="95%" />
+  <p><sub>Walkthrough of the embedded Web UI: Sign-In → Chat Workspace → Multi-Role Agents → Plugins &amp; Connectors → Dot Notifications → Settings</sub></p>
+</div>
+
+---
+
+## ✨ Features
+
+| Category | Capabilities |
+| --- | --- |
+| 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
+| 🎨 **Zero-Build Embedded UI** | Single-file HTML/CSS/JS workspace (`internal/httpapi/ui.html`) embedded directly into the Go gateway binary, locked down with a SHA-256 Content Security Policy. |
+| 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
+| 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
+| 🔌 **Plugins, Projects & Dot** | Database-backed Projects, Plugins/Connectors with per-tool policies (`Read-only` / `Ask`), Dot notifications, file storage, usage summaries, and user authentication. |
+| 🛡️ **Security by Default** | Host & Origin allow-lists (DNS rebinding & CSRF defense), prompt-injection untrusted-content wrapping (`guardrails`), strict JSON decoding for model outputs, per-user row isolation, `cap_drop: [ALL]`, and automatic log redaction. |
+| ⚡ **Tuned for 16 GB macOS** | Strict container memory limits, single-model GPU lease admission control (`internal/admission`), and prompt prefix-cache preservation to avoid costly Ollama model reloads. |
+
+---
+
+## 🏗️ High-Level Design (HLD)
+
+EminentAI Local separates the browser-facing Go gateway, internal data services, untrusted file/workspace runners, and native macOS inference into strict trust boundaries:
+
+```mermaid
+flowchart TB
+    subgraph Host["macOS Host (Loopback Only)"]
+        Browser["🌐 Browser UI\n(127.0.0.1:5210)"]
+        CLI["💻 CLI Agent\n(cmd/agent)"]
+        Ollama["🧠 Native Ollama\n(127.0.0.1:11434 · qwen3.5:4b)"]
+        SD["🎨 Optional sd-server\n(IMAGE_BACKEND_URL)"]
+    end
+
+    subgraph EdgeNet["Docker Network: edge"]
+        Gateway["⚡ Go Gateway\n(:8080 · Embedded UI · SSE · Admission · Policy)"]
+        MCPRunner["🔌 mcp-runner\n(profile: mcp · :8090)"]
+    end
+
+    subgraph DataNet["Docker Network: data (internal: true)"]
+        Postgres[("🐘 PostgreSQL 17\nChats · Users · Projects · Audit")]
+        Redis[("⚡ Redis 7\nSessions · Rate Limits")]
+        Mailpit["✉️ Mailpit SMTP\nLocal Password Reset"]
+    end
+
+    subgraph Isolated["Network-Less Sandboxes (network_mode: none)"]
+        DocRunner["📄 doc-runner\nPDF & DOCX Extractor\n(No secrets · No workspace)"]
+        WsRunner["🛠️ workspace-runner\n(profile: workspace)\nMounted: WORKSPACE_ROOT"]
+    end
+
+    Browser -->|HTTP / SSE| Gateway
+    CLI -->|Inference| Ollama
+    Gateway -->|Admission Lease + Streaming| Ollama
+    Gateway -.->|Optional /generate-image| SD
+    Gateway -->|pgx / SQL| Postgres
+    Gateway -->|Transient State| Redis
+    Gateway -->|SMTP :1025| Mailpit
+    Gateway -->|Unix Socket /run/eai-docs| DocRunner
+    Gateway -->|Unix Socket /run/eai-ipc| WsRunner
+    Gateway -.->|Internal HTTP| MCPRunner
+```
+
+### Trust Boundaries & Isolation
+
+1. **No Direct External Exposure**: `gateway` binds strictly to `127.0.0.1:${GATEWAY_PORT}` with Host and Origin allow-lists. `postgres`, `redis`, and `mailpit` live on an `internal: true` Docker network.
+2. **Hostile File Isolation (`doc-runner`)**: Binary PDF/DOCX parsing runs in a `network_mode: none`, read-only container with `cap_drop: [ALL]`, `pids_limit: 64`, and no secrets or filesystem mounts.
+3. **Human-Approved Workspace Edits (`workspace-runner`)**: Runs with `network_mode: none` and mounts only `WORKSPACE_ROOT`. Every `write_file` or `web_fetch` requires explicit user approval enforced in Go (`internal/policy`), and every tool decision is recorded in the append-only audit log.
+4. **Prompt & Output Guardrails**: All untrusted text (files, web pages, tool outputs) passes through `guardrails.WrapUntrusted*`; model outputs are decoded with `guardrails.DecodeStrictJSON`.
+
+### Services & Resource Budgets
+
+| Service | Runtime / Image | Default Port | Profile | Mem Limit | Role |
+| --- | --- | --- | --- | --- | --- |
+| **Ollama** | Native macOS host | `127.0.0.1:11434` | Host | Shared | Local LLM inference (`qwen3.5:4b`) |
+| **gateway** | `cmd/gateway/Dockerfile` | `127.0.0.1:5210` | Default | `256 MB` | Go HTTP/SSE API server & embedded Web UI |
+| **postgres** | `postgres:17-alpine` | Internal (`5432`) | Default | `512 MB` | Persistent DB (auto-migrated on startup) |
+| **redis** | `redis:7-alpine` | Internal (`6379`) | Default | `192 MB` | Transient cache & rate limiting |
+| **mailpit** | `axllent/mailpit:v1.21.8` | Internal (`1025`), opt-in UI `18025` | Default | `128 MB` | Local SMTP sink for password resets |
+| **doc-runner** | `cmd/doc-runner/Dockerfile` | Unix socket | Default | `256 MB` | Network-less PDF/DOCX extractor |
+| **workspace-runner** | `cmd/workspace-runner/Dockerfile` | Unix socket | `workspace` | `512 MB` | Network-less workspace tool sandbox |
+| **mcp-runner** | `cmd/mcp-runner/Dockerfile` | Internal (`8090`) | `mcp` | `384 MB` | MCP connector catalog & runner |
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- **Docker Desktop** (with Docker Compose v2)
+- **Ollama** installed natively on macOS ([ollama.com](https://ollama.com/))
+- Pull the default model:
+  ```bash
+  ollama pull qwen3.5:4b
+  ```
+
+### One-Command Startup (`./.start.sh`)
+
+```bash
+./.start.sh
+```
+
+What `./.start.sh` automates:
+1. **Docker check** — verifies Docker CLI, daemon, and Compose v2 are online; notifies you (terminal + macOS notification) if Docker is not running.
+2. **Bootstrap** — runs `host/install.sh` automatically if `.env` or any file in `secrets/` is missing.
+3. **Ollama check** — verifies Ollama is reachable on `127.0.0.1:11434` and checks whether `DEFAULT_MODEL` is pulled; warns and notifies if Ollama is offline.
+4. **Port cleanup** — cleanly stops conflicting containers or local processes holding `GATEWAY_PORT` (and `MAILPIT_UI_PORT` when enabled) without disrupting Docker Desktop.
+5. **Starts all services** — brings up core services plus `workspace` and `mcp` profiles and waits for `/livez` readiness.
+
+```bash
+./.start.sh --build        # Rebuild Docker images before starting
+./.start.sh --mailpit-ui   # Also expose Mailpit web UI at http://127.0.0.1:18025
+./.start.sh --no-profiles  # Start only core services (skip workspace-runner & mcp-runner)
+./.start.sh --help         # Show usage options
+```
+
+Open **http://127.0.0.1:5210** in your browser.
+
+### Manual Setup & Diagnostics
+
+```bash
+# 1. Generate local secrets/ and .env
+bash host/install.sh
+
+# 2. Start services
+docker compose up -d --build
+
+# 3. Verify health of secrets, compose config, containers, gateway, Ollama, and WORKSPACE_ROOT
+bash host/doctor.sh
+```
+
+> **Mailpit UI (Password Resets):** To view local password-reset links, run:
+> ```bash
+> docker compose -f compose.yaml -f compose.mailpit-ui.yaml up -d
+> ```
+> Mailpit has no login and holds live reset links—run `docker compose up -d` to close port `18025` again when done.
+
+---
+
+## 🤖 Built-in Agents
+
+Run agents from the **Agents** tab in the Web UI or directly from your terminal using `cmd/agent`:
+
+```bash
+# List all 12 built-in agent roles
+go run ./cmd/agent -list
+
+# Run an agent against a local directory
+go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for bugs"
+```
+
+| Role ID | Focus | Tools | Approval Required |
+| --- | --- | --- | --- |
+| `engineer` | Focused workspace edits | Read + `write_file` | Every write |
+| `code-reviewer` | Correctness bugs, races & edge cases | Read-only | None |
+| `security-auditor` | Injection, SSRF, auth & secret leaks | Read-only | None |
+| `debugger` | Root-cause tracing with `path:line` evidence | Read-only | None |
+| `test-writer` | Focused tests matching project conventions | Read + `write_file` | Every write |
+| `refactorer` | Behavior-preserving simplification | Read + `write_file` | Every write |
+| `architect` | Design trade-offs & recommendations | Read-only | None |
+| `explorer` | Codebase Q&A with exact file citations | Read-only | None |
+| `doc-writer` | Verified README, API & runbook docs | Read + `write_file` | Every write |
+| `sql-reviewer` | Schema, index & migration safety review | Read-only | None |
+| `devops-reviewer` | Dockerfiles, Compose & shell safety | Read-only | None |
+| `researcher` | Public web page analysis | Read + `web_fetch` | Every fetch |
+
+---
+
+## ⚙️ Configuration
+
+`host/install.sh` creates `.env` from `.env.example` and generates 256-bit random hex secret files in `secrets/` (`bridge_token`, `mcp_token`, `data_key`, `pg_password`, `redis_password`) with `0600` permissions. Both `.env` and `secrets/*` are git-ignored.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TZ` | `Europe/London` | Container timezone |
+| `GATEWAY_PORT` | `5210` | Loopback host port for the Web UI & API |
+| `WORKSPACE_ROOT` | Repo root | Host directory mounted into `workspace-runner` |
+| `DEFAULT_MODEL` | `qwen3.5:4b` | Default Ollama model for chat and agents |
+| `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers |
+| `HOST_BRIDGE_URL` | `http://host.docker.internal:5211` | Optional native host bridge (`cmd/host-bridge`) |
+| `SETUP_TOKEN` | *(empty)* | Optional token required to create the first admin account |
+| `IMAGE_BACKEND_URL` | *(empty)* | Optional `stable-diffusion.cpp` `sd-server` URL for `/generate-image` |
+| `MAILPIT_UI_PORT` | `18025` | Loopback port for Mailpit UI when `compose.mailpit-ui.yaml` is active |
+
+---
+
+## 🧪 Development & Testing
+
+### Preserving Your Live Chats
+
+The default Compose stack (`eminentai-local` on port `5210`) holds your real conversations. **Never run `docker compose down -v`** on it.
+
+Test changes in a completely isolated stack using `-p`:
+
+```bash
+# Start an isolated verification stack on port 5299
+GATEWAY_PORT=5299 docker compose -p eai-verify up -d --build
+
+# Tear down the verification stack cleanly when done
+docker compose -p eai-verify down -v --rmi local
+```
+
+### Running Tests in Docker
+
+```bash
+docker network create eai-test
+docker run -d --name eai-test-pg --network eai-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql/data postgres:17-alpine
+
+docker run --rm --network eai-test -v "$PWD":/src -w /src -v eai-test-go:/go -e GOCACHE=/go/cache -e GOFLAGS=-buildvcs=false \
+  -e TEST_POSTGRES_DSN='postgres://postgres:test@eai-test-pg:5432/postgres?sslmode=disable' \
+  golang:1.27 sh -c 'gofmt -l . && go vet ./... && go test -race -p 2 ./...'
+
+docker rm -f eai-test-pg && docker network rm eai-test
+```
+
+> **Note:** Database tests skip silently without `TEST_POSTGRES_DSN` and truncate `users` when run—always point them at the disposable container above.
+
+### Database Migrations
+
+Migrations in `migrations/` run automatically when `gateway` starts. Always add a new numbered `.up.sql` / `.down.sql` pair rather than editing existing migrations.
+
+---
+
+## 📂 Project Structure
+
+```text
+.
+├── .start.sh                  # All-in-one startup script (Docker, Ollama, port cleanup, compose up)
+├── compose.yaml               # Core & profiled Docker Compose services
+├── compose.mailpit-ui.yaml    # Opt-in Mailpit web UI override
+├── docs/assets/               # README hero banner & animated walkthrough GIF
+├── cmd/
+│   ├── gateway/               # Main HTTP/SSE server & embedded Web UI
+│   ├── doc-runner/            # Network-less PDF/DOCX extraction service
+│   ├── workspace-runner/      # Network-less sandboxed workspace tool runner
+│   ├── mcp-runner/            # MCP connector runner
+│   ├── host-bridge/           # Native macOS host bridge
+│   └── agent/                 # Standalone CLI agent runner
+├── host/
+│   ├── install.sh             # Generates .env and local secrets/
+│   └── doctor.sh              # Environment and health diagnostics
+├── internal/
+│   ├── admission/             # Single-model GPU/inference lease controller
+│   ├── agent/ & agents/       # Agent runtime, 12-role catalog, planner & toolbox
+│   ├── auth/                  # Password hashing & session management
+│   ├── chat/                  # Streaming generation manager & event ring
+│   ├── config/                # Env & Docker secret config loader
+│   ├── docs/                  # PDF/DOCX parsers & doc-runner client
+│   ├── guardrails/            # Untrusted-content wrapping & strict JSON decoding
+│   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
+│   ├── image/                 # Optional sd-server adapter
+│   ├── policy/                # Tool & human-approval policy engine
+│   ├── prompt/                # Context-window budgeting & prompt assembly
+│   ├── store/                 # PostgreSQL pgx data layer
+│   ├── webtools/              # Hardened web fetcher
+│   └── workspace/             # Sandboxed workspace client/server
+└── migrations/                # Embedded PostgreSQL schema migrations
+```
+
+---
+
+## 📚 Additional Docs & License
+
+- [CLAUDE.md](CLAUDE.md) — Engineering rules, model-call constraints, and trust boundaries.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Extended architecture and long-term design plan.
+- Licensed under the [MIT License](LICENSE).
