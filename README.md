@@ -164,7 +164,7 @@ Ollama removed image generation in v0.32.6, so image models that you pulled with
 
 ### Slash Commands
 
-Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
+Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. With a photo you can also leave the command out: "add a nose ring" edits the attached photo, or the one picture in the last exchange, while questions about a photo go to the chat model. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
 
 `/remix-images` turns pictures you like into a new set: the same content in another theme, with a post text and a caption for each picture. Attach 1 to 4 pictures or screenshots, or paste a link, then name the theme and how many you want (1 to 6, otherwise 4): `/remix-images 5 images, retro travel poster`. The chat model reads the originals and writes a plan, and the pictures are drawn from that plan only, so faces, logos and watermarks are not copied. Its reply also lists the text of the original. The chat model must support vision.
 

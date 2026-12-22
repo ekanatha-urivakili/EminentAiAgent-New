@@ -1875,7 +1875,7 @@
       instructions: { enabled: false, about: '', style: '' },
       notifPrefs: { ...DEFAULT_NOTIF_PREFS },
       voicePrefs: { ...DEFAULT_VOICE_PREFS },
-      models: [], defaultModel: '', caps: new Map(), images: false, video: false, imageModels: [], voice: false, skills: [], imageJob: null, spoken: false,
+      models: [], defaultModel: '', caps: new Map(), images: false, video: false, imageModels: [], photoEdit: null, voice: false, skills: [], imageJob: null, spoken: false,
       convs: [], archivedConvs: [],
       projects: [], activeProjectId: null,
       plugins: [],
@@ -2126,7 +2126,7 @@
         state.models = d.models || [];
         state.defaultModel = d.default || '';
         state.caps = new Map((d.installed || []).map((m) => [m.name, m.capabilities || []]));
-        state.images = !!d.images; state.imageModels = d.image_models || []; state.voice = !!d.voice; state.video = !!d.video;
+        state.images = !!d.images; state.imageModels = d.image_models || []; state.photoEdit = d.photo_edit ? { match: new RegExp(d.photo_edit.match, 'i'), except: new RegExp(d.photo_edit.except, 'i') } : null; state.voice = !!d.voice; state.video = !!d.video;
       } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.images = false; state.imageModels = []; state.voice = false; }
       renderModelControls();
     }
@@ -3533,11 +3533,11 @@
         const photo = ready[0] ? { name: ready[0].name, src: ready[0].ref } : null;
         if (photo && !imageEditor()) { toast('Photo editing needs FLUX.2 Klein: run bash host/engines.sh flux.'); return; }
         if (!prompt) return generateImage(prompt, { photo });
-        const sent = state.pending; promptEl.value = ''; state.pending = []; autosize(); renderAttachments();
-        if (await generateImage(prompt, { photo }) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
-        return;
+        return sendImage(text, prompt, photo);
       }
       if (REMIX_CMD.test(text)) { await sendRemix(text, ready); return; }
+      const editing = ready.every((p) => p.kind === 'image') && photoToEdit(text, ready.map((p) => ({ name: p.name, src: p.ref })), state.messages);
+      if (editing) return sendImage(text, text, editing);
       const skill = state.skills.find((k) => text.toLowerCase() === '/' + k.id);
       if (skill && !ready.length && !state.messages.length) { toast(`${skill.name}: ${skill.input} after the command.`); return; }
       const refs = ready.filter((p) => p.kind === 'image').map((p) => `![${p.name.replace(/[[\]\n()]/g, '')}](${p.ref})`).join('\n');
@@ -3550,6 +3550,12 @@
         promptEl.value = [text, promptEl.value].filter(Boolean).join('\n');
         state.pending = [...sent, ...state.pending]; renderAttachments(); autosize(); updateSendEnabled();
       }
+    }
+
+    // Empties the message box for a picture, and fills it again when nothing was added to the chat.
+    async function sendImage(text, prompt, photo) {
+      const sent = state.pending; promptEl.value = ''; state.pending = []; autosize(); renderAttachments();
+      if (await generateImage(prompt, { photo }) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
     }
 
     async function ask({ content, files, replace }) {
@@ -3731,6 +3737,8 @@
         if (VIDEO_CMD.test(content)) { generateVideo(content.replace(VIDEO_CMD, '').trim()); return; }
         if (REMIX_CMD.test(content)) { const { prompt, refs } = remixRequest(content); if (remixCount(prompt)) remixImages(prompt, refs); return; }
         if (IMAGE_CMD.test(content)) { const { prompt, photo } = imageRequest(content); generateImage(prompt, { photo }); return; }
+        const photo = !m.files.length && photoToEdit(area.value, picturesIn(content), state.messages.slice(0, state.messages.indexOf(m)));
+        if (photo) { generateImage(area.value.trim(), { photo }); return; }
         ask({ content, files: m.files, replace: m });
       };
       area.addEventListener('keydown', (e) => {
@@ -3744,6 +3752,15 @@
     }
     // The model that changes photos: the chosen one if it can, otherwise the first that can.
     const imageEditor = () => (currentImageModel()?.edits ? currentImageModel() : state.imageModels.find((m) => m.edits));
+    const picturesIn = (content) => [...(content || '').matchAll(IMG_MD_RE)].filter((m) => !isVideo(m[2])).map((m) => ({ name: m[1], src: m[2] }));
+    // The photo that a message without a command asks to change: the attached one, or else the only picture
+    // of the last exchange. Returns null when it is a question for the chat model.
+    function photoToEdit(text, attached, before) {
+      const rule = state.photoEdit;
+      if (!rule || !state.images || !imageEditor() || !rule.match.test(text) || rule.except.test(text)) return null;
+      const found = [attached, ...before.slice(-2).reverse().map((m) => picturesIn(m.content))].find((p) => p.length) || [];
+      return found.length === 1 ? found[0] : null;
+    }
     // Splits a /generate-image message into what to do and the photo to do it to.
     function imageRequest(content) {
       const found = [...content.matchAll(IMG_MD_RE)][0];

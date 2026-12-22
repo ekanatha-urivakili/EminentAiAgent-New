@@ -7,6 +7,7 @@ import (
 
 	"github.com/eminentai/eminentai-local/internal/image"
 	"github.com/eminentai/eminentai-local/internal/ollama"
+	"github.com/eminentai/eminentai-local/internal/routing"
 )
 
 // modelLister is implemented by the Ollama client. Health checks alone do not need it.
@@ -41,6 +42,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		"images":    len(imageModels) > 0,
 
 		"image_models": imageModels,
+		"photo_edit":   routing.PhotoEdit, // which plain messages the page sends to the photo editor
 		"video":        s.canVideo(r.Context()),
 		"voice":        s.voice != nil && s.voiceReady(r.Context()),
 	})

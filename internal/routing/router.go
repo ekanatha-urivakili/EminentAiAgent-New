@@ -58,6 +58,7 @@ func Route(text string, manualIntent Intent, hasImageAttachment bool) Decision {
 		return Decision{
 			Intent:      IntentVision,
 			RouteSource: "attachment",
+			StyleHint:   hintFor(IntentVision),
 		}
 	}
 
@@ -100,6 +101,8 @@ func hintFor(intent Intent) string {
 		return "Focus on idiomatic, compile-ready code with explicit error handling and edge cases."
 	case IntentArchitecture:
 		return "Structure the response with clear trade-offs, failure modes, and concise Mermaid diagrams where helpful."
+	case IntentVision:
+		return "You can see the picture, but a chat reply cannot change it. Only if the user asks for a changed picture, answer in one sentence that they can attach the photo and type /generate-image followed by the change. Otherwise answer the question and do not mention this."
 	default:
 		return ""
 	}
