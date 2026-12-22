@@ -173,6 +173,27 @@ func (s *Server) handleDeleteAllConversations(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDPath(w, r, "id", "message")
+	if !ok {
+		return
+	}
+	err := s.db.DeleteMessage(r.Context(), u.ID, id)
+	if errors.Is(err, store.ErrBranchBusy) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "busy"})
+		return
+	}
+	if err != nil {
+		s.writeStoreError(w, err, "message not found", "delete message")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
 func (s *Server) handleGetBranchMessages(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.requireUser(w, r)
 	if !ok {

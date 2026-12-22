@@ -350,7 +350,15 @@
     .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
     .md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
     .md code { font: .87em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: .12em .38em; border-radius: 6px; }
-    .md img { display: block; max-width: min(100%, 420px); max-height: 420px; height: auto; border-radius: 14px; border: 1px solid var(--line); margin: 6px 0; }
+    .md img { display: block; max-width: min(100%, 420px); max-height: 420px; height: auto; border-radius: 14px; border: 1px solid var(--line); margin: 6px 0; cursor: zoom-in; }
+    dialog.viewer { width: 94vw; max-width: 94vw; height: 92vh; max-height: 92vh; padding: 0; overflow: hidden; }
+    dialog.viewer[open] { display: flex; flex-direction: column; }
+    .viewer-bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    .viewer-status { flex: 1; min-width: 0; font-size: .84rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
+    .viewer-zoom { min-width: 52px; font-variant-numeric: tabular-nums; justify-content: center; }
+    .viewer-stage { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; }
+    .viewer-stage img { margin: auto; flex: none; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
+    .viewer-stage.zoomed img { cursor: grab; }
     .md strong { font-weight: 650; }
     .codeblock { margin: .8em 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--code); }
     .codehead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -400,8 +408,12 @@
     .composer-row { display: flex; align-items: flex-end; gap: 6px; }
     .composer textarea {
       flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent;
-      padding: 8px 4px; max-height: 200px; line-height: 1.48; font-size: var(--fs);
+      padding: 8px 4px; max-height: min(40vh, 360px); overflow-y: hidden; line-height: 1.48; font-size: var(--fs);
     }
+    /* Long text takes the full width, with the buttons on their own row below. */
+    .composer.multi .composer-row { flex-wrap: wrap; }
+    .composer.multi textarea { order: -1; flex-basis: 100%; padding-inline: 8px; }
+    .composer.multi #plusBtn { margin-right: auto; }
     .composer textarea::placeholder { color: var(--muted); }
 
     .model-pill {
@@ -745,6 +757,7 @@
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-chevron-r" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
     <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2.3h6c0-1.1.4-1.8 1-2.3A7 7 0 0012 2z"/></symbol>
@@ -1360,7 +1373,7 @@
           <select class="pill-select" id="setModel" aria-label="Default model" style="max-width:260px"></select>
         </div>
         <div class="set-row" id="imageModelRow" hidden>
-          <div><div class="lbl">Image model</div><div class="hint">Used by /generate-image</div></div>
+          <div><div class="lbl">Image model</div><div class="hint">Used by /generate-image. Photo editing needs FLUX.2 Klein.</div></div>
           <select class="pill-select" id="setImageModel" aria-label="Image model" style="max-width:260px"></select>
         </div>
         <div class="set-row">
@@ -1566,6 +1579,21 @@
   </div>
 
   <!-- Dialogs -->
+  <dialog class="viewer" id="viewerDlg" aria-label="Image viewer">
+    <div class="viewer-bar">
+      <span class="viewer-status" id="viewerStatus" role="status"></span>
+      <button class="icon-btn" type="button" id="viewerOut" aria-label="Zoom out" title="Zoom out"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+      <button class="btn sm viewer-zoom" type="button" id="viewerFit" title="Fit to window">100%</button>
+      <button class="icon-btn" type="button" id="viewerIn" aria-label="Zoom in" title="Zoom in"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+      <button class="icon-btn" type="button" id="viewerEdit" aria-label="Edit with a prompt" title="Edit with a prompt" hidden><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-pencil"/></svg></button>
+      <button class="icon-btn" type="button" id="viewerSave" aria-label="Save image" title="Save image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-download"/></svg></button>
+      <button class="icon-btn" type="button" id="viewerCopy" aria-label="Copy image" title="Copy image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-copy"/></svg></button>
+      <button class="icon-btn" type="button" id="viewerShare" aria-label="Share image" title="Share image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-share"/></svg></button>
+      <button class="icon-btn" type="button" data-close aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="viewer-stage" id="viewerStage"><img id="viewerImg" alt="" /></div>
+  </dialog>
+
   <dialog id="renameDlg" aria-labelledby="renameTitle">
     <form method="dialog" id="renameForm">
       <div class="dlg-head"><h2 id="renameTitle">Rename chat</h2></div>
@@ -1999,6 +2027,7 @@
       async moveProject(conv, projectId) { await api(`/api/conversations/${conv.id}`, 'PATCH', { project_id: projectId || '' }); },
       async remove(conv) { await api(`/api/conversations/${conv.id}`, 'DELETE'); },
       async feedback(msg, value) { await api(`/api/messages/${msg.id}/feedback`, 'PUT', { value }); },
+      async drop(_conv, msg) { await api(`/api/messages/${msg.id}`, 'DELETE'); },
       async upload(dataURL) {
         const up = await api('/api/uploads', 'POST', { data: dataURL });
         imageCache.set(up.url, dataURL);
@@ -2049,12 +2078,14 @@
         const m = list.find((x) => x.id === msg.id);
         if (m) { m.feedback = value || null; LS.set(this.key(state.active.id), list); }
       },
+      async drop(conv, msg) { LS.set(this.key(conv.id), LS.get(this.key(conv.id), []).filter((x) => x.id !== msg.id)); },
       async keep(conv, count) { LS.set(this.key(conv.id), LS.get(this.key(conv.id), []).slice(0, count)); },
     };
     const temporary = {
       async append(_conv, role, content, extra = {}) { return newMessage(role, content, extra); },
       async feedback() {},
       async keep() {},
+      async drop() {},
     };
     const S = () => (state.mode === 'remote' ? remote : local);
     const serverOwned = () => state.mode === 'remote' && !state.temporary;
@@ -2517,7 +2548,7 @@
         last = re.lastIndex;
         if (m[1] !== undefined) parent.append(h('code', { text: m[2] }));
         else if (m[3] !== undefined) {
-          if (allowedImageSrc(m[4])) parent.append(h('img', { src: m[4], alt: m[3], loading: 'lazy' }));
+          if (allowedImageSrc(m[4])) parent.append(h('img', { src: m[4], alt: m[3], loading: 'lazy', tabindex: '0', title: 'Open image' }));
           else appendText(parent, m[3] || 'image');
         } else if (m[5] !== undefined) parent.append(renderLink(m[5], m[6]));
         else if (m[7] !== undefined || m[8] !== undefined) { const el = h('strong'); renderInline(m[7] ?? m[8], el); parent.append(el); }
@@ -2730,6 +2761,7 @@
         if (await copyText(m.content || '')) toast('Copied to clipboard');
       } } }, icon('copy', 'ic sm'));
       const row = [pagerFor(m), copy];
+      if (!state.busy) row.push(h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Delete message', title: 'Delete message', on: { click: () => deleteMessage(m) } }, icon('trash', 'ic sm')));
       if (user) {
         if (!state.busy) row.push(h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Edit', title: 'Edit', on: { click: () => editMessage(m) } }, icon('pencil', 'ic sm')));
       } else {
@@ -2760,6 +2792,20 @@
       const next = m.feedback === value ? 0 : value;
       try { await chatStore().feedback(m, next); m.feedback = next || null; renderThread(true); }
       catch (err) { toast('Could not save feedback: ' + err.message); }
+    }
+    function deleteMessage(m) {
+      const conv = state.active;
+      if (state.busy || !conv) return;
+      const whose = m.role === 'user' ? 'your message' : 'this reply';
+      openConfirm('Delete message?', `This removes ${whose} for good. The rest of the chat stays. A share link you already made keeps its copy until you stop sharing.`, async () => {
+        await chatStore().drop(conv, m);
+        if (state.active !== conv) return;
+        state.replyError = ''; state.notices.delete(m.id);
+        // The server picks what shows next, such as another version of a deleted reply.
+        if (serverOwned()) applyThread(await remote.thread(conv));
+        else state.messages = state.messages.filter((x) => x.id !== m.id);
+        renderThread(true);
+      });
     }
     function messageView(m, opts = {}) {
       const user = m.role === 'user';
@@ -3167,7 +3213,22 @@
 
     // ---------- Composer & Attachments ----------
     const promptEl = $('prompt');
-    function autosize() { promptEl.style.height = 'auto'; promptEl.style.height = Math.min(promptEl.scrollHeight, 200) + 'px'; }
+    function autosize() {
+      const form = $('composer');
+      const fit = () => { promptEl.style.height = 'auto'; promptEl.style.height = promptEl.scrollHeight + 'px'; };
+      // Measure in the one-line layout first, so the choice does not flip back and forth as the width changes.
+      form.classList.remove('multi'); fit();
+      const css = getComputedStyle(promptEl);
+      const oneLine = parseFloat(css.lineHeight) + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+      if (promptEl.value && promptEl.scrollHeight > oneLine + 2) { form.classList.add('multi'); fit(); }
+      // A scrollbar only once the box has reached its maximum height.
+      promptEl.style.overflowY = promptEl.scrollHeight > promptEl.clientHeight + 1 ? 'auto' : 'hidden';
+    }
+    let composerWidth = 0;
+    new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (width && width !== composerWidth) { composerWidth = width; requestAnimationFrame(autosize); }
+    }).observe($('composer'));
     function renderAttachments() {
       const box = $('attachments');
       box.replaceChildren(...state.pending.map((p) => {
@@ -3188,7 +3249,7 @@
     const IMAGE_CMD = /^\/generate-image(?:\s+|$)/i;
     let slash = { items: [], at: 0 };
     function slashCommands() {
-      const image = { id: 'generate-image', hint: state.images ? `Create a picture with ${currentImageModel().name}` : 'Not set up yet: run host/engines.sh', icon: 'image' };
+      const image = { id: 'generate-image', hint: state.images ? 'Create a picture, or change an attached photo' : 'Not set up yet: run host/engines.sh', icon: 'image' };
       return [image, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
     }
     function renderSlash() {
@@ -3218,7 +3279,7 @@
     function showInputHint() {
       const cmd = /^\/([a-z-]+)\s*$/i.exec(promptEl.value);
       const skill = cmd && state.skills.find((k) => k.id === cmd[1].toLowerCase());
-      const hint = skill ? `${skill.name}: ${skill.input}, then press Enter.` : IMAGE_CMD.test(promptEl.value) && !promptEl.value.replace(IMAGE_CMD, '').trim() ? 'Describe the picture, then press Enter.' : '';
+      const hint = skill ? `${skill.name}: ${skill.input}, then press Enter.` : IMAGE_CMD.test(promptEl.value) && !promptEl.value.replace(IMAGE_CMD, '').trim() ? (state.pending.some((p) => p.kind === 'image') ? 'Describe the change to your photo, then press Enter.' : 'Describe the picture, or attach a photo to change, then press Enter.') : '';
       if (hint) setStatus(hint); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
     }
     promptEl.addEventListener('blur', closeSlash);
@@ -3435,9 +3496,14 @@
       if (state.pending.some((p) => p.status === 'uploading')) { toast('Attachments are still uploading.'); return; }
       if (!text && !ready.length) return;
       if (IMAGE_CMD.test(text)) {
-        if (ready.length) { toast('/generate-image works from text only. Remove the attachments first.'); return; }
-        if (text.replace(IMAGE_CMD, '').trim()) { promptEl.value = ''; autosize(); updateSendEnabled(); }
-        return generateImage(text.replace(IMAGE_CMD, '').trim());
+        const prompt = text.replace(IMAGE_CMD, '').trim();
+        if (ready.some((p) => p.kind !== 'image') || ready.length > 1) { toast('/generate-image takes one photo, and no documents.'); return; }
+        const photo = ready[0] ? { name: ready[0].name, src: ready[0].ref } : null;
+        if (photo && !imageEditor()) { toast('Photo editing needs FLUX.2 Klein: run bash host/engines.sh flux.'); return; }
+        if (!prompt) return generateImage(prompt, { photo });
+        const sent = state.pending; promptEl.value = ''; state.pending = []; autosize(); renderAttachments();
+        if (await generateImage(prompt, { photo }) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
+        return;
       }
       const skill = state.skills.find((k) => text.toLowerCase() === '/' + k.id);
       if (skill && !ready.length && !state.messages.length) { toast(`${skill.name}: ${skill.input} after the command.`); return; }
@@ -3604,7 +3670,7 @@
         setBusy(false); renderThread(true); renderSidebar(); if (outcome === 'done') readReply();
       });
     }
-    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) generateImage(last.content.replace(IMAGE_CMD, '').trim(), { again: true }); else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
+    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) { const { prompt, photo } = imageRequest(last.content); generateImage(prompt, { again: true, photo }); } else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
     function regenerate(reply, model) { const at = state.messages.indexOf(reply); if (at > 0) answerAgain(reply, at, model); }
     async function answerAgain(target, keep, model) {
       const conv = state.active; if (state.busy || !conv) return;
@@ -3629,7 +3695,7 @@
       const submit = () => {
         const content = [area.value.trim(), images].filter(Boolean).join('\n\n');
         if (!content && !m.files.length) return;
-        if (IMAGE_CMD.test(content)) { generateImage(content.replace(IMAGE_CMD, '').trim()); return; }
+        if (IMAGE_CMD.test(content)) { const { prompt, photo } = imageRequest(content); generateImage(prompt, { photo }); return; }
         ask({ content, files: m.files, replace: m });
       };
       area.addEventListener('keydown', (e) => {
@@ -3641,27 +3707,50 @@
         h('button', { class: 'btn sm primary', type: 'button', text: 'Send', on: { click: submit } }))));
       area.style.height = Math.min(area.scrollHeight + 4, 320) + 'px'; area.focus();
     }
+    // The model that changes photos: the chosen one if it can, otherwise the first that can.
+    const imageEditor = () => (currentImageModel()?.edits ? currentImageModel() : state.imageModels.find((m) => m.edits));
+    // Splits a /generate-image message into what to do and the photo to do it to.
+    function imageRequest(content) {
+      const found = [...content.matchAll(IMG_MD_RE)][0];
+      return { prompt: content.replace(IMG_MD_RE, '').replace(IMAGE_CMD, '').trim(), photo: found ? { name: found[1], src: found[2] } : null };
+    }
+    // Redraws a photo as a JPEG the engine can read, turned the right way up, and picks a result size
+    // of the same shape.
+    async function photoForEdit(src) {
+      const bitmap = await createImageBitmap(await imageBlob(src));
+      const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+      const canvas = h('canvas', { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const fit = 768 / Math.max(bitmap.width, bitmap.height);
+      const side = (n) => Math.max(256, Math.round(n * fit / 16) * 16);
+      const data = canvas.toDataURL('image/jpeg', 0.92);
+      return { image: data.slice(data.indexOf(',') + 1), width: side(bitmap.width), height: side(bitmap.height) };
+    }
     // again: the message is already in the chat, and only its picture is missing.
-    async function generateImage(prompt, { again = false } = {}) {
+    // Returns false when nothing was added to the chat.
+    async function generateImage(prompt, { again = false, photo = null } = {}) {
       if (!prompt) { toast('Describe the picture after /generate-image.'); return; }
       state.replyError = ''; state.sending = true; setBusy(true);
       let conv;
       try {
         conv = await ensureConversation();
         if (!state.temporary && isUntitled(conv.title)) { const title = titleFrom(prompt); await S().rename(conv, title); conv.title = title; renderSidebar(); }
-        if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', '/generate-image ' + prompt)];
-      } catch (err) { state.sending = false; setBusy(false); toast(err.message); return; }
-      const model = currentImageModel();
+        const request = ['/generate-image ' + prompt, photo && `![${photo.name.replace(/[[\]\n()]/g, '')}](${photo.src})`].filter(Boolean).join('\n\n');
+        if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', request)];
+      } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
+      const model = photo ? imageEditor() : currentImageModel();
       const ph = placeholderNode('Generating image');
       const label = h('span', { class: 'muted' });
       ph.content.append(h('div', { class: 'wait-hint' }, label));
       const t0 = Date.now();
-      const tick = () => { label.textContent = `Creating the image${model ? ' with ' + model.name : ''}… ${Math.round((Date.now() - t0) / 1000)}s`; };
+      const tick = () => { label.textContent = `${photo ? 'Editing the photo' : 'Creating the image'}${model ? ' with ' + model.name : ''}… ${Math.round((Date.now() - t0) / 1000)}s`; };
       tick(); const timer = setInterval(tick, 1000);
       state.liveNode = ph.node; renderThread(); scrollToEnd(true);
       const job = new AbortController(); state.imageJob = job;
       try {
-        const resp = await fetch('/api/images/generations', { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model: model?.id }) });
+        const resp = await fetch('/api/images/generations', { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model: model?.id, ...(photo ? await photoForEdit(photo.src) : {}) }) });
         if (!resp.ok) { const d = await resp.json().catch(() => ({})); throw new Error(d.error || `HTTP ${resp.status}`); }
         const dataURL = await readAsDataURL(await resp.blob());
         const ref = serverOwned() ? await remote.upload(dataURL) : dataURL;
@@ -3670,6 +3759,126 @@
       } catch (err) { state.replyError = err.name === 'AbortError' ? 'Stopped.' : err.message; }
       finally { clearInterval(timer); state.imageJob = null; state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
     }
+
+    // ---------- Image viewer ----------
+    // A click on any picture in a chat opens it here, to zoom, save, copy or share.
+    const viewer = { zoom: 1, width: 0, name: 'image', blob: null };
+    const viewerImg = $('viewerImg'), viewerStage = $('viewerStage');
+    const viewerSay = (text) => { $('viewerStatus').textContent = text; };
+    // data: URLs are decoded here, because the content security policy does not let fetch() read them.
+    async function imageBlob(src) {
+      const data = /^data:([^;,]+);base64,(.*)$/.exec(src);
+      if (data) return new Blob([Uint8Array.from(atob(data[2]), (c) => c.charCodeAt(0))], { type: data[1] });
+      const resp = await fetch(src, { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.blob();
+    }
+    const imageFileName = (blob) => `${viewer.name}.${blob.type === 'image/jpeg' ? 'jpg' : blob.type.split('/')[1] || 'png'}`;
+    function setZoom(zoom) {
+      if (!viewer.width) return;
+      const box = viewerStage;
+      const cx = (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, cy = (box.scrollTop + box.clientHeight / 2) / box.scrollHeight;
+      viewer.zoom = Math.min(8, Math.max(1, zoom));
+      viewerImg.style.width = viewer.width * viewer.zoom + 'px';
+      box.classList.toggle('zoomed', viewer.zoom > 1);
+      box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2;
+      box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2;
+      $('viewerFit').textContent = Math.round(viewer.zoom * 100) + '%';
+    }
+    function fitViewer() {
+      if (!$('viewerDlg').open || !viewerImg.naturalWidth) return;
+      const w = viewerStage.clientWidth - 32, ht = viewerStage.clientHeight - 32;
+      viewer.width = viewerImg.naturalWidth * Math.min(1, w / viewerImg.naturalWidth, ht / viewerImg.naturalHeight);
+      setZoom(1);
+    }
+    function openViewer(img) {
+      const src = img.getAttribute('src');
+      viewer.name = (img.alt || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'image';
+      viewer.blob = null; viewer.width = 0; viewerImg.style.width = '0';
+      viewerSay(img.alt || '');
+      show($('viewerEdit'), !!(state.images && imageEditor()));
+      $('viewerDlg').showModal();
+      viewerImg.alt = img.alt; viewerImg.src = src;
+      if (viewerImg.complete) fitViewer();
+      // Read the file now: sharing and copying are only allowed straight after a click.
+      const loading = imageBlob(src);
+      viewer.loading = loading;
+      loading.then((blob) => { if (viewer.loading === loading) viewer.blob = blob; }, () => viewerSay('The image file could not be read.'));
+    }
+    async function asPNG(blob) {
+      if (blob.type === 'image/png') return blob;
+      const bitmap = await createImageBitmap(blob);
+      const canvas = h('canvas', { width: bitmap.width, height: bitmap.height });
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('conversion failed'))), 'image/png'));
+    }
+    async function copyImage() {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': viewer.loading.then(asPNG) })]);
+        viewerSay('Image copied to the clipboard.');
+      } catch (_) { viewerSay('This browser could not copy the image. Use Save instead.'); }
+    }
+    async function shareImage() {
+      const blob = viewer.blob;
+      if (!blob) { viewerSay('The image is not ready yet.'); return; }
+      const files = [new File([blob], imageFileName(blob), { type: blob.type })];
+      if (!navigator.canShare?.({ files })) { await copyImage(); return; }
+      try { await navigator.share({ files }); }
+      catch (err) { if (err.name !== 'AbortError') await copyImage(); }
+    }
+    // Attaches the open picture to the message box, ready for the next change.
+    $('viewerEdit').addEventListener('click', async () => {
+      try {
+        const blob = await viewer.loading;
+        $('viewerDlg').close();
+        if (!IMAGE_CMD.test(promptEl.value)) promptEl.value = '/generate-image ' + promptEl.value;
+        promptEl.focus();
+        await addFiles([new File([blob], imageFileName(blob), { type: blob.type })]);
+        autosize(); updateSendEnabled(); showInputHint();
+      } catch (_) { toast('The picture could not be attached.'); }
+    });
+    viewerImg.addEventListener('load', fitViewer);
+    window.addEventListener('resize', fitViewer);
+    $('viewerIn').addEventListener('click', () => setZoom(viewer.zoom * 1.5));
+    $('viewerOut').addEventListener('click', () => setZoom(viewer.zoom / 1.5));
+    $('viewerFit').addEventListener('click', () => setZoom(1));
+    $('viewerCopy').addEventListener('click', copyImage);
+    $('viewerShare').addEventListener('click', shareImage);
+    $('viewerSave').addEventListener('click', async () => {
+      try { const blob = await viewer.loading; download(imageFileName(blob), blob, blob.type); }
+      catch (_) { viewerSay('The image could not be saved.'); }
+    });
+    $('viewerDlg').addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey) return;
+      if (e.key === '+' || e.key === '=') setZoom(viewer.zoom * 1.5);
+      else if (e.key === '-') setZoom(viewer.zoom / 1.5);
+      else if (e.key === '0') setZoom(1);
+    });
+    // A trackpad pinch arrives as a wheel event with ctrlKey set.
+    viewerStage.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault(); setZoom(viewer.zoom * Math.exp(-e.deltaY / 100));
+    }, { passive: false });
+    let pan = null;
+    viewerStage.addEventListener('pointerdown', (e) => {
+      pan = { x: e.clientX, y: e.clientY, left: viewerStage.scrollLeft, top: viewerStage.scrollTop, moved: false, target: e.target };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!pan || !e.buttons) return;
+      if (Math.abs(e.clientX - pan.x) + Math.abs(e.clientY - pan.y) > 4) pan.moved = true;
+      viewerStage.scrollLeft = pan.left - (e.clientX - pan.x);
+      viewerStage.scrollTop = pan.top - (e.clientY - pan.y);
+    });
+    // A click without dragging zooms the picture, or closes the viewer when it lands beside it.
+    viewerStage.addEventListener('click', () => {
+      if (!pan || pan.moved) return;
+      if (pan.target === viewerImg) setZoom(viewer.zoom > 1 ? 1 : 2.5);
+      else $('viewerDlg').close();
+    });
+    document.addEventListener('click', (e) => { if (e.target.matches?.('.md img')) openViewer(e.target); });
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.md img')) { e.preventDefault(); openViewer(e.target); }
+    });
 
     // ---------- Navigation & Views ----------
     const app = $('app');
@@ -4024,6 +4233,8 @@
     });
 
     $('scroll').addEventListener('scroll', updateJump, { passive: true });
+    // A picture gets its height only once it has loaded, so follow the end again then. load does not bubble.
+    $('scroll').addEventListener('load', () => { scrollToEnd(false); updateJump(); }, true);
     $('jumpBtn').addEventListener('click', () => scrollToEnd(true));
     window.addEventListener('resize', updateJump);
 

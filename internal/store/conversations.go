@@ -227,6 +227,17 @@ func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) e
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if err := deleteUnused(ctx, tx, userID, uploadIDs, fileIDs); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete conversation: %w", err)
+	}
+	return nil
+}
+
+// deleteUnused removes those of the given images and documents that no message or share still uses.
+func deleteUnused(ctx context.Context, tx pgx.Tx, userID uuid.UUID, uploadIDs []string, fileIDs []uuid.UUID) error {
 	if len(uploadIDs) > 0 {
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM uploads u
@@ -236,17 +247,14 @@ func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) e
 			          WHERE c.user_id = $1 AND strpos(lower(m.content), u.id::text) > 0)
 			   AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND u.id = ANY(s.upload_ids))
 		`, userID, uploadIDs); err != nil {
-			return fmt.Errorf("delete conversation images: %w", err)
+			return fmt.Errorf("delete unused images: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM files f WHERE f.user_id = $1 AND f.kind = 'attachment' AND f.id = ANY($2)
 		   AND NOT EXISTS (SELECT 1 FROM message_attachments a WHERE a.file_id = f.id)
 	`, userID, fileIDs); err != nil {
-		return fmt.Errorf("delete conversation files: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit delete conversation: %w", err)
+		return fmt.Errorf("delete unused files: %w", err)
 	}
 	return nil
 }

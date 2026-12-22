@@ -246,6 +246,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/search", s.handleSearchMessages)
 	s.mux.HandleFunc("PATCH /api/conversations/{id}", s.handlePatchConversation)
 	s.mux.HandleFunc("PUT /api/messages/{id}/feedback", s.handleMessageFeedback)
+	s.mux.HandleFunc("DELETE /api/messages/{id}", s.handleDeleteMessage)
 
 	// Web UI: preferences, profile, image uploads and public read-only shares
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)

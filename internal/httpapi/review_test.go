@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -295,5 +296,22 @@ func TestStore_ConcurrentSettingsSavesDoNotDeadlock(t *testing.T) {
 	}
 	if code, _ := alice.do("GET", "/api/settings", nil); code != http.StatusOK {
 		t.Errorf("settings got %d", code)
+	}
+}
+
+func TestImages_PhotoIsPassedToTheEngineToEdit(t *testing.T) {
+	var got image.Request
+	c := newImageServer(t, engineFunc(func(r image.Request) ([]byte, error) { got = r; return pngHeader, nil }))
+	photo := base64.StdEncoding.EncodeToString(pngHeader)
+	code, _, body := c.raw("POST", "/api/images/generations", mustJSON(t, obj{"prompt": "make it blue", "image": photo, "width": 576, "height": 768}))
+	if code != http.StatusOK || !bytes.Equal(got.Source, pngHeader) || got.Width != 576 || got.Height != 768 {
+		t.Fatalf("got %d %s: source %d bytes, %dx%d", code, body, len(got.Source), got.Width, got.Height)
+	}
+	for name, bad := range map[string]string{"not base64": "%%%", "not a photo": base64.StdEncoding.EncodeToString([]byte("<svg></svg>"))} {
+		got = image.Request{}
+		code, _, _ := c.raw("POST", "/api/images/generations", mustJSON(t, obj{"prompt": "x", "image": bad}))
+		if code < 400 || code >= 500 || got.Prompt != "" {
+			t.Errorf("%s: got %d, engine called: %v", name, code, got.Prompt != "")
+		}
 	}
 }

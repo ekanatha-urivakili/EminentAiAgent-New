@@ -32,6 +32,7 @@ type Request struct {
 	Width  int
 	Height int
 	Steps  int
+	Source []byte // a PNG or JPEG to change as the prompt says; empty draws from the prompt alone
 }
 
 // Engine isolates the unstable native stable-diffusion.cpp HTTP API behind a stable Go interface.
@@ -88,6 +89,7 @@ type submitBody struct {
 	Height       int          `json:"height"`
 	SampleParams sampleParams `json:"sample_params"`
 	OutputFormat string       `json:"output_format"`
+	RefImages    []string     `json:"ref_images,omitempty"` // base64
 }
 
 type job struct {
@@ -106,17 +108,15 @@ type job struct {
 // Generate acquires the exclusive image GPU lane, submits a bounded job and waits for its image.
 // If ctx ends first, the job is cancelled so that it does not keep the GPU busy.
 func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, error) {
-	if req.Width <= 0 || req.Width > 1024 {
-		req.Width = 768
-	}
-	if req.Height <= 0 || req.Height > 1024 {
-		req.Height = 768
-	}
+	req.Width, req.Height = side(req.Width), side(req.Height)
 	var choice *modelChoice
 	if a.bridge != nil {
 		m, err := pick(a.Models(ctx), req.Model)
 		if err != nil {
 			return nil, err
+		}
+		if len(req.Source) > 0 && !m.Edits {
+			return nil, ErrCannotEdit
 		}
 		choice = m.choice()
 		if req.Steps <= 0 {
@@ -144,9 +144,14 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 		}()
 	}
 
+	var refs []string
+	if len(req.Source) > 0 {
+		refs = []string{base64.StdEncoding.EncodeToString(req.Source)}
+	}
 	current, err := a.call(ctx, http.MethodPost, "/sdcpp/v1/img_gen", submitBody{
-		Model:  choice,
-		Prompt: req.Prompt, Width: req.Width, Height: req.Height,
+		RefImages: refs,
+		Model:     choice,
+		Prompt:    req.Prompt, Width: req.Width, Height: req.Height,
 		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
 	})
 	if err != nil {
@@ -181,6 +186,14 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 			return nil, err
 		}
 	}
+}
+
+// side bounds one edge of the picture. The models work in steps of 16 pixels.
+func side(n int) int {
+	if n < 256 || n > 1024 {
+		return 768
+	}
+	return n / 16 * 16
 }
 
 // cancelJob is best effort and runs even though ctx may already be done.
