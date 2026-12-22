@@ -26,7 +26,21 @@ import (
 
 type engineFunc func(image.Request) ([]byte, error)
 
-func (f engineFunc) Generate(_ context.Context, req image.Request) ([]byte, error) { return f(req) }
+func (f engineFunc) Generate(_ context.Context, reqs []image.Request, onProgress func(image.Progress), onImage func(int, []byte) error) error {
+	for i, req := range reqs {
+		if onProgress != nil {
+			onProgress(image.Progress{Stage: image.StageDrawing, Step: 1, Steps: 4, Percent: 50})
+		}
+		img, err := f(req)
+		if err != nil {
+			return err
+		}
+		if err := onImage(i, img); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func newImageServer(t *testing.T, e image.Engine) *client {
 	t.Helper()
@@ -324,15 +338,15 @@ type videoFunc struct {
 }
 
 func (videoFunc) CanVideo(context.Context) bool { return true }
-func (v videoFunc) Video(ctx context.Context, prompt string) ([]byte, error) {
+func (v videoFunc) Video(ctx context.Context, prompt string, _ func(image.Progress)) ([]byte, error) {
 	return v.clip(ctx, prompt)
 }
 
 // A clip is stored for its owner, sent in ranges and never shown to another account.
 func TestAPI_VideoIsStoredForItsOwner(t *testing.T) {
-	was := videoKeepAlive
-	videoKeepAlive = time.Millisecond
-	t.Cleanup(func() { videoKeepAlive = was })
+	was := lineKeepAlive
+	lineKeepAlive = time.Millisecond
+	t.Cleanup(func() { lineKeepAlive = was })
 	webm := []byte("\x1aE\xdf\xa3 clip")
 	engine := videoFunc{clip: func(context.Context, string) ([]byte, error) {
 		time.Sleep(20 * time.Millisecond) // long enough for keep-alive newlines before the result

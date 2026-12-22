@@ -383,6 +383,13 @@
     .think-body { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 12px; margin-top: 4px; font-size: .88rem; }
     .typing { display: inline-flex; gap: 4px; padding: 8px 0; }
     .wait-hint { color: var(--muted); font-size: .88rem; }
+    .gen { max-width: 420px; padding: 6px 0; }
+    .gen-row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 7px; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+    .gen-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+    .gen-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .4s ease; }
+    /* The engine cannot count these stages, so the bar shows that it is alive without claiming progress. */
+    .gen-bar.uncounted i { animation: blink 1.6s infinite ease-in-out; }
+    .gen-sub { margin-top: 6px; color: var(--muted); font-size: .82rem; }
     .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite ease-in-out; }
     .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
 
@@ -1839,7 +1846,7 @@
     }
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
     const titleFrom = (text) => {
-      const t = text.replace(/\/generate-image/i, '').replace(/\s+/g, ' ').trim();
+      const t = text.replace(/\/(generate-image|remix-images)/i, '').replace(/\s+/g, ' ').trim();
       return t ? (t.length > 60 ? t.slice(0, 57) + '…' : t) : 'Image chat';
     };
     const DEFAULT_TITLE = 'New chat';
@@ -2834,7 +2841,7 @@
     function renderThread(keepScroll) {
       const thread = $('thread');
       const lastAssistant = [...state.messages].reverse().find((m) => m.role === 'assistant');
-      const pictured = (i) => i > 0 && [IMAGE_CMD, VIDEO_CMD].some((cmd) => cmd.test(state.messages[i - 1].content || '')); // the text model cannot redo a picture
+      const pictured = (i) => i > 0 && [IMAGE_CMD, VIDEO_CMD, REMIX_CMD].some((cmd) => cmd.test(state.messages[i - 1].content || '')); // the text model cannot redo a picture
       const nodes = state.messages.map((m, i) => messageView(m, { regenerable: !state.busy && !pictured(i) && (serverOwned() || m === lastAssistant) }));
       thread.replaceChildren(...nodes, ...(state.liveNode ? [state.liveNode] : []));
       const last = state.messages[state.messages.length - 1];
@@ -3094,6 +3101,7 @@
       ];
       if (state.images) {
         items.push({ label: 'Create image', hint: 'Generate a picture locally', icon: 'image', run: () => { promptEl.value = '/generate-image '; promptEl.focus(); autosize(); updateSendEnabled(); } });
+        items.push({ label: 'Remix images', hint: 'New set from pictures, in another theme', icon: 'image', run: () => { promptEl.value = '/remix-images ' + promptEl.value; promptEl.focus(); autosize(); updateSendEnabled(); showInputHint(); } });
       }
       if (modelCan(currentModel(), 'thinking')) {
         items.push({ label: 'Deep think', hint: 'Slower, reasons step-by-step', icon: 'bulb', check: state.think, run: () => { state.think = !state.think; renderModelControls(); } });
@@ -3257,11 +3265,13 @@
     }
     const IMAGE_CMD = /^\/generate-image(?:\s+|$)/i;
     const VIDEO_CMD = /^\/generate-video(?:\s+|$)/i;
+    const REMIX_CMD = /^\/remix-images(?:\s+|$)/i;
     let slash = { items: [], at: 0 };
     function slashCommands() {
       const image = { id: 'generate-image', hint: state.images ? 'Create a picture, or change an attached photo' : 'Not set up yet: run host/engines.sh', icon: 'image' };
       const video = { id: 'generate-video', hint: state.video ? 'Make a 5 second portrait clip' : 'Not set up yet: run host/engines.sh video', icon: 'image' };
-      return [image, video, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
+      const remix = { id: 'remix-images', hint: state.images ? 'New set from pictures or a link, in another theme' : image.hint, icon: 'image' };
+      return [image, remix, video, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
     }
     function renderSlash() {
       const m = /^\/([a-z-]*)$/i.exec(promptEl.value);
@@ -3292,7 +3302,8 @@
       const skill = cmd && state.skills.find((k) => k.id === cmd[1].toLowerCase());
       const hint = skill ? `${skill.name}: ${skill.input}, then press Enter.` : IMAGE_CMD.test(promptEl.value) && !promptEl.value.replace(IMAGE_CMD, '').trim() ? (state.pending.some((p) => p.kind === 'image') ? 'Describe the change to your photo, then press Enter.' : 'Describe the picture, or attach a photo to change, then press Enter.') : '';
       const video = VIDEO_CMD.test(promptEl.value) && !promptEl.value.replace(VIDEO_CMD, '').trim() ? 'Describe the scene and its movement, then press Enter.' : '';
-      if (hint || video) setStatus(hint || video); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
+      const remix = REMIX_CMD.test(promptEl.value) && !promptEl.value.replace(REMIX_CMD, '').trim() ? 'Attach up to 4 pictures or paste a link, then name the theme and how many, for example “5 images, retro travel poster”.' : '';
+      if (hint || video || remix) setStatus(hint || video || remix); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
     }
     promptEl.addEventListener('blur', closeSlash);
     promptEl.addEventListener('input', () => { autosize(); updateSendEnabled(); renderSlash(); showInputHint(); });
@@ -3526,6 +3537,7 @@
         if (await generateImage(prompt, { photo }) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
         return;
       }
+      if (REMIX_CMD.test(text)) { await sendRemix(text, ready); return; }
       const skill = state.skills.find((k) => text.toLowerCase() === '/' + k.id);
       if (skill && !ready.length && !state.messages.length) { toast(`${skill.name}: ${skill.input} after the command.`); return; }
       const refs = ready.filter((p) => p.kind === 'image').map((p) => `![${p.name.replace(/[[\]\n()]/g, '')}](${p.ref})`).join('\n');
@@ -3691,7 +3703,7 @@
         setBusy(false); renderThread(true); renderSidebar(); if (outcome === 'done') readReply();
       });
     }
-    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && VIDEO_CMD.test(last.content)) generateVideo(last.content.replace(VIDEO_CMD, '').trim(), { again: true }); else if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) { const { prompt, photo } = imageRequest(last.content); generateImage(prompt, { again: true, photo }); } else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
+    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && REMIX_CMD.test(last.content)) { const { prompt, refs } = remixRequest(last.content); remixImages(prompt, refs, { again: true }); } else if (last && last.role === 'user' && VIDEO_CMD.test(last.content)) generateVideo(last.content.replace(VIDEO_CMD, '').trim(), { again: true }); else if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) { const { prompt, photo } = imageRequest(last.content); generateImage(prompt, { again: true, photo }); } else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
     function regenerate(reply, model) { const at = state.messages.indexOf(reply); if (at > 0) answerAgain(reply, at, model); }
     async function answerAgain(target, keep, model) {
       const conv = state.active; if (state.busy || !conv) return;
@@ -3717,6 +3729,7 @@
         const content = [area.value.trim(), images].filter(Boolean).join('\n\n');
         if (!content && !m.files.length) return;
         if (VIDEO_CMD.test(content)) { generateVideo(content.replace(VIDEO_CMD, '').trim()); return; }
+        if (REMIX_CMD.test(content)) { const { prompt, refs } = remixRequest(content); if (remixCount(prompt)) remixImages(prompt, refs); return; }
         if (IMAGE_CMD.test(content)) { const { prompt, photo } = imageRequest(content); generateImage(prompt, { photo }); return; }
         ask({ content, files: m.files, replace: m });
       };
@@ -3738,9 +3751,9 @@
     }
     // Redraws a photo as a JPEG the engine can read, turned the right way up, and picks a result size
     // of the same shape.
-    async function photoForEdit(src) {
+    async function photoForEdit(src, longest = 1024) {
       const bitmap = await createImageBitmap(await imageBlob(src));
-      const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+      const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
       const canvas = h('canvas', { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
       const g = canvas.getContext('2d');
       g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
@@ -3763,23 +3776,160 @@
         if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', request)];
       } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
       const model = photo ? imageEditor() : currentImageModel();
-      const ph = placeholderNode('Generating image');
-      const label = h('span', { class: 'muted' });
-      ph.content.append(h('div', { class: 'wait-hint' }, label));
-      const t0 = Date.now();
-      const tick = () => { label.textContent = `${photo ? 'Editing the photo' : 'Creating the image'}${model ? ' with ' + model.name : ''}… ${Math.round((Date.now() - t0) / 1000)}s`; };
+      let picture = '';
+      await runMediaJob(conv, `${photo ? 'Editing the photo' : 'Creating the image'}${model ? ' with ' + model.name : ''}`, {
+        path: '/api/images/generations',
+        body: async () => ({ prompt, model: model?.id, ...(photo ? await photoForEdit(photo.src) : {}) }),
+        onLine: async (d) => { if (d.picture) picture = await keepPicture(d.picture.image); },
+        reply: () => picture && `![${altText(prompt)}](${picture})`,
+      });
+    }
+
+    // ---------- Progress of pictures and clips ----------
+    const altText = (text) => (text || '').replace(/[[\]\n()]/g, '');
+    const keepPicture = async (dataURL) => (serverOwned() ? remote.upload(dataURL) : dataURL);
+    const STAGES = { waiting: 'Waiting for the model to be free', planning: 'Reading the pictures and planning the set', loading: 'Loading the model', reading: 'Reading the description', drawing: 'Drawing', finishing: 'Finishing' };
+    function progressBar(label) {
+      const fill = h('i'); const name = h('span', { text: label }); const right = h('span'); const sub = h('div', { class: 'gen-sub', role: 'status' });
+      const bar = h('div', { class: 'gen-bar uncounted', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
+      const t0 = Date.now(); let percent = 0;
+      const tick = () => { const s = Math.round((Date.now() - t0) / 1000); right.textContent = `${percent}% · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
       tick(); const timer = setInterval(tick, 1000);
+      return {
+        node: h('div', { class: 'gen' }, h('div', { class: 'gen-row' }, name, right), bar, sub),
+        set(p) {
+          percent = p.percent; fill.style.width = percent + '%'; bar.setAttribute('aria-valuenow', String(percent));
+          bar.classList.toggle('uncounted', !p.steps);
+          const text = [p.pictures && `Picture ${p.picture} of ${p.pictures}`, (STAGES[p.stage] || 'Working') + (p.steps ? `, step ${p.step} of ${p.steps}` : '')].filter(Boolean).join(' · ');
+          if (sub.textContent !== text) sub.textContent = text;
+          tick();
+        },
+        stop() { clearInterval(timer); },
+      };
+    }
+    // Calls onLine with every line of JSON in a response, in order.
+    async function readLines(resp, onLine) {
+      const reader = resp.body.getReader(); const text = new TextDecoder(); let parts = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        const lines = (done ? text.decode() + '\n' : text.decode(value, { stream: true })).split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          parts.push(lines[i]);
+          if (i === lines.length - 1) break; // not complete yet
+          const line = parts.join('').trim(); parts = [];
+          if (line) await onLine(JSON.parse(line));
+        }
+        if (done) return;
+      }
+    }
+    // Runs a job that answers in lines and shows its progress in the chat. onLine gets the lines with
+    // results and the node to show them in. reply returns the text to save, or nothing. When the job
+    // stops early, reply gets the reason, so that finished parts can be kept.
+    async function runMediaJob(conv, label, { path, body, onLine, reply }) {
+      const bar = progressBar(label); const ph = placeholderNode(label);
+      ph.content.replaceChildren(bar.node);
       state.liveNode = ph.node; renderThread(); scrollToEnd(true);
       const job = new AbortController(); state.imageJob = job;
+      let failed = '';
       try {
-        const resp = await fetch('/api/images/generations', { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model: model?.id, ...(photo ? await photoForEdit(photo.src) : {}) }) });
+        const resp = await fetch(path, { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify(await body()) });
         if (!resp.ok) { const d = await resp.json().catch(() => ({})); throw new Error(d.error || `HTTP ${resp.status}`); }
-        const dataURL = await readAsDataURL(await resp.blob());
-        const ref = serverOwned() ? await remote.upload(dataURL) : dataURL;
-        const saved = await chatStore().append(conv, 'assistant', `![${prompt.replace(/[[\]\n()]/g, '')}](${ref})`);
-        state.messages = [...state.messages, saved];
-      } catch (err) { state.replyError = err.name === 'AbortError' ? 'Stopped.' : err.message; }
-      finally { clearInterval(timer); state.imageJob = null; state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
+        let ended = false;
+        await readLines(resp, async (d) => {
+          if (d.error) throw new Error(d.error);
+          if (d.progress) { bar.set(d.progress); return; }
+          await onLine(d, ph.content);
+          ended = ended || !!d.done;
+        });
+        if (!ended) throw new Error('The connection ended before the result was ready.');
+      } catch (err) { failed = err.name === 'AbortError' ? 'Stopped.' : err.message; job.abort(); }
+      try {
+        const text = reply(failed);
+        if (text) { state.messages = [...state.messages, await chatStore().append(conv, 'assistant', text)]; failed = ''; }
+      } catch (err) { failed = err.message; }
+      finally { bar.stop(); state.replyError = failed; state.imageJob = null; state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
+    }
+
+    // ---------- Remix: a new set of pictures from references ----------
+    const MAX_REMIX = 6;
+    const LINK_RE = /https?:\/\/[^\s<>"]+/g;
+    // How many pictures the text asks for, 4 when it does not say. Returns 0, with a message, for too many.
+    function remixCount(text) {
+      const words = ['one', 'two', 'three', 'four', 'five', 'six'];
+      const m = /\b(\d{1,3}|one|two|three|four|five|six)\s+(?:[a-z-]+\s+){0,2}?(?:images?|pictures?|photos?|slides?|posts?|variations?|versions?)\b/i.exec(text);
+      const n = m ? (words.indexOf(m[1].toLowerCase()) + 1 || Number(m[1])) : 4;
+      if (n >= 1 && n <= MAX_REMIX) return n;
+      toast(`A set can have 1 to ${MAX_REMIX} pictures.`); return 0;
+    }
+    function remixRequest(content) {
+      return { prompt: content.replace(IMG_MD_RE, '').replace(REMIX_CMD, '').trim(), refs: [...content.matchAll(IMG_MD_RE)].filter((m) => !isVideo(m[2])).slice(0, 4).map((m) => ({ name: m[1], src: m[2] })) };
+    }
+    // Downloads the picture behind a link and attaches it like a chosen file.
+    async function attachLink(link) {
+      const resp = await fetch('/api/images/import', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: link }) });
+      if (!resp.ok) { const d = await resp.json().catch(() => ({})); throw new Error(d.error || `HTTP ${resp.status}`); }
+      const blob = await resp.blob(); let host = 'link'; try { host = new URL(link).hostname; } catch (_) { /* keep the default */ }
+      await addFiles([new File([blob], host, { type: blob.type })]);
+    }
+    async function sendRemix(text, ready) {
+      if (ready.some((p) => p.kind !== 'image')) { toast('/remix-images takes pictures and links, and no documents.'); return; }
+      if (!state.images) await loadModels(); // it may have been set up since the page opened
+      if (!state.images) { toast('Images are not set up yet: run bash host/engines.sh, then ./.start.sh.'); return; }
+      if (!modelCan(currentModel(), 'vision')) { toast(`${currentModel()} cannot read images. Choose a model with vision.`); return; }
+      if (!remixCount(text)) return;
+      const links = text.match(LINK_RE) || [];
+      if (links.length + ready.length > 4) { toast('Up to 4 pictures and links to start from.'); return; }
+      if (links.length) {
+        setBusy(true); setStatus('Opening the link…');
+        let left = text;
+        try { for (const link of links) { await attachLink(link); left = left.replace(link, ''); } }
+        catch (err) { toast(err.message); setStatus(err.message); return; }
+        finally { text = left.replace(/[ \t]+/g, ' ').trim(); promptEl.value = text; setBusy(false); autosize(); }
+        setStatus(IDLE_STATUS);
+        ready = state.pending.filter((p) => p.status === 'ready' && p.kind === 'image');
+      }
+      if (!ready.length) { toast('Attach a picture or a screenshot to start from, or paste a link.'); return; }
+      const sent = state.pending; promptEl.value = ''; state.pending = []; autosize(); renderAttachments();
+      const started = await remixImages(text.replace(REMIX_CMD, '').trim(), ready.map((p) => ({ name: p.name, src: p.ref })));
+      if (started === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
+    }
+    // again: the message is already in the chat. Returns false when nothing was added to the chat.
+    async function remixImages(prompt, refs, { again = false } = {}) {
+      const count = remixCount(prompt);
+      if (!count || !refs.length) return false;
+      state.replyError = ''; state.sending = true; setBusy(true);
+      let conv;
+      try {
+        conv = await ensureConversation();
+        if (!state.temporary && isUntitled(conv.title)) { const title = titleFrom(prompt || 'Remixed images'); await S().rename(conv, title); conv.title = title; renderSidebar(); }
+        const request = ['/remix-images ' + prompt, refs.map((r) => `![${altText(r.name)}](${r.src})`).join('\n')].join('\n\n');
+        if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', request)];
+      } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
+      let plan = null; const done = [];
+      await runMediaJob(conv, `Creating ${count === 1 ? 'a new picture' : count + ' new pictures'}`, {
+        path: '/api/images/remix',
+        body: async () => {
+          // All references share the context of the chat model, so more of them are sent smaller.
+          const pics = []; for (const r of refs) pics.push(await photoForEdit(r.src, refs.length > 2 ? 640 : 1024));
+          return { prompt, images: pics.map((p) => p.image), width: pics[0].width, height: pics[0].height, count, model: currentImageModel()?.id, chat_model: currentModel() };
+        },
+        onLine: async (d, node) => {
+          if (d.plan) plan = d.plan;
+          if (!d.picture) return;
+          const src = await keepPicture(d.picture.image); done.push(src);
+          node.append(h('img', { src, alt: plan.pictures[d.picture.index].title, tabindex: '0', title: 'Open image' })); scrollToEnd();
+        },
+        reply: (failed) => done.length && remixText(plan, done, failed),
+      });
+    }
+    // The plan is model output about someone else's picture, so it cannot add links or pictures of its own.
+    function remixText(plan, pictures, failed) {
+      const plain = (t) => (t || '').replace(/[[\]`<>]/g, '').replace(/https?:\/\//gi, '').trim();
+      const parts = [plain(plan.description)];
+      pictures.forEach((src, i) => { const p = plan.pictures[i]; parts.push(`**${i + 1}. ${plain(p.title).replace(/\*/g, '')}**`, `![${altText(plain(p.title))}](${src})`, plain(p.caption)); });
+      if (failed) parts.push(`*${pictures.length} of ${plan.pictures.length} pictures were made. ${plain(failed)}*`);
+      if (plan.content) parts.push('**Content of the original**', plain(plan.content).split('\n').map((l) => '> ' + l).join('\n'));
+      return parts.filter(Boolean).join('\n\n');
     }
 
     // ---------- Image viewer ----------
@@ -3916,22 +4066,13 @@
         if (isUntitled(conv.title)) { const title = titleFrom(prompt); await S().rename(conv, title); conv.title = title; renderSidebar(); }
         if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', '/generate-video ' + prompt)];
       } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
-      const ph = placeholderNode('Generating video');
-      const label = h('span', { class: 'muted' });
-      ph.content.append(h('div', { class: 'wait-hint' }, label));
-      const t0 = Date.now();
-      const tick = () => { const s = Math.round((Date.now() - t0) / 1000); label.textContent = `Creating the video, this takes several minutes. Keep this page open… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-      tick(); const timer = setInterval(tick, 1000);
-      state.liveNode = ph.node; renderThread(); scrollToEnd(true);
-      const job = new AbortController(); state.imageJob = job;
-      try {
-        const resp = await fetch('/api/videos/generations', { method: 'POST', credentials: 'same-origin', signal: job.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
-        const d = await resp.json().catch(() => ({}));
-        if (!resp.ok || !d.url) throw new Error(d.error || (resp.ok ? 'The connection ended before the video was ready.' : `HTTP ${resp.status}`));
-        const saved = await chatStore().append(conv, 'assistant', `![${prompt.replace(/[[\]\n()]/g, '')}](${d.url}?type=video)`);
-        state.messages = [...state.messages, saved];
-      } catch (err) { state.replyError = err.name === 'AbortError' ? 'Stopped.' : err.message; }
-      finally { clearInterval(timer); state.imageJob = null; state.liveNode = null; state.sending = false; setBusy(false); renderThread(); }
+      let clip = '';
+      await runMediaJob(conv, 'Creating the video. Keep this page open', {
+        path: '/api/videos/generations',
+        body: async () => ({ prompt }),
+        onLine: async (d) => { if (d.url) clip = d.url; },
+        reply: () => clip && `![${altText(prompt)}](${clip}?type=video)`,
+      });
     }
 
     // ---------- Navigation & Views ----------
@@ -3983,7 +4124,7 @@
       gateway_starting: 'The app started', postgres_ready_and_migrated: 'The database is ready', gateway_shutting_down: 'The app is stopping',
       interrupted_generations_recovered: 'Replies cut off by a restart were closed',
       ollama_unreachable: 'Ollama did not answer a chat', list_models_failed: 'The model list could not be read from Ollama', context_length_failed: 'The model size could not be read from Ollama',
-      image_generation_failed: 'An image could not be made', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
+      image_generation_failed: 'An image could not be made', remix_plan_failed: 'The pictures for a new set could not be read', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
       chat_model_release_failed: 'The chat model could not be unloaded before an image', transcription_failed: 'A recording could not be transcribed', document_read_failed: 'A document could not be read',
       data_key_invalid: 'The data key is missing or invalid, so authenticator apps are off', generation_save_failed: 'A reply could not be saved', generation_checkpoint_failed: 'A reply could not be saved while it was being written',
       prompt_injection_signal_detected: 'A message or file contained text that tries to give the model orders',

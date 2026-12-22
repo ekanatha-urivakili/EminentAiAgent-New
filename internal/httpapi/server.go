@@ -231,6 +231,8 @@ func (s *Server) routes() {
 	// Phase 2 Conversation Tree & FTS routes
 	s.mux.HandleFunc("POST /api/images/generations", s.handleImageGeneration)
 	s.mux.HandleFunc("POST /api/videos/generations", s.handleVideoGeneration)
+	s.mux.HandleFunc("POST /api/images/import", s.handleImportImage)
+	s.mux.HandleFunc("POST /api/images/remix", s.handleRemix)
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/skills", s.handleListSkills)
 	s.mux.HandleFunc("GET /api/logs", s.handleListLogs)

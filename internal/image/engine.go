@@ -37,7 +37,9 @@ type Request struct {
 
 // Engine isolates the unstable native stable-diffusion.cpp HTTP API behind a stable Go interface.
 type Engine interface {
-	Generate(ctx context.Context, req Request) ([]byte, error)
+	// Generate draws the pictures one after the other and passes each on as soon as it is ready, with
+	// its index. An error from onImage ends the job. onProgress may be nil.
+	Generate(ctx context.Context, reqs []Request, onProgress func(Progress), onImage func(int, []byte) error) error
 	Models(ctx context.Context) []Model
 }
 
@@ -104,20 +106,50 @@ type job struct {
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	Progress engineProgress `json:"progress"`
 }
 
-// Generate acquires the exclusive image GPU lane, submits a bounded job and waits for its image.
+// Generate holds the exclusive GPU lane for the whole set, so that the engine and its model load once.
 // If ctx ends first, the job is cancelled so that it does not keep the GPU busy.
-func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, error) {
+func (a *SDServerAdapter) Generate(ctx context.Context, reqs []Request, onProgress func(Progress), onImage func(int, []byte) error) error {
+	bodies := make([]submitBody, len(reqs))
+	for i, req := range reqs { // every request is checked before the chat model is unloaded
+		body, err := a.imageJob(ctx, req)
+		if err != nil {
+			return err
+		}
+		bodies[i] = body
+	}
+	t := newTracker(imageSpans, max(len(reqs), 1), onProgress)
+	return a.withEngine(ctx, t, func() error {
+		for i, body := range bodies {
+			t.next(i)
+			done, err := a.run(ctx, "/sdcpp/v1/img_gen", body, maxJobResponseBytes, t)
+			if err != nil {
+				return err
+			}
+			img, err := decodeImage(done)
+			if err != nil {
+				return err
+			}
+			if err := onImage(i, img); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (a *SDServerAdapter) imageJob(ctx context.Context, req Request) (submitBody, error) {
 	req.Width, req.Height = side(req.Width), side(req.Height)
 	var choice *modelChoice
 	if a.bridge != nil {
 		m, err := pick(a.Models(ctx), req.Model)
 		if err != nil {
-			return nil, err
+			return submitBody{}, err
 		}
 		if len(req.Source) > 0 && !m.Edits {
-			return nil, ErrCannotEdit
+			return submitBody{}, ErrCannotEdit
 		}
 		choice = m.choice()
 		if req.Steps <= 0 {
@@ -132,25 +164,23 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 	if len(req.Source) > 0 {
 		refs = []string{base64.StdEncoding.EncodeToString(req.Source)}
 	}
-	done, err := a.run(ctx, "/sdcpp/v1/img_gen", submitBody{
+	return submitBody{
 		RefImages: refs,
 		Model:     choice,
 		Prompt:    req.Prompt, Width: req.Width, Height: req.Height,
 		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
-	}, maxJobResponseBytes)
-	if err != nil {
-		return nil, err
-	}
-	return decodeImage(done)
+	}, nil
 }
 
-// run takes the exclusive GPU lane, submits one job and returns it once it has completed.
-func (a *SDServerAdapter) run(ctx context.Context, path string, body any, maxResponse int64) (job, error) {
+// withEngine runs work while it holds the exclusive GPU lane, with the chat models out of memory.
+func (a *SDServerAdapter) withEngine(ctx context.Context, t *tracker, work func() error) error {
+	t.stage(StageWaiting)
 	lease, err := a.ctrl.Acquire(ctx, admission.PriorityImage)
 	if err != nil {
-		return job{}, fmt.Errorf("acquire image gpu lane: %w", err)
+		return fmt.Errorf("acquire image gpu lane: %w", err)
 	}
 	defer lease.Release()
+	t.stage(StageLoading)
 	if a.bridge != nil {
 		if err := a.release(ctx); err != nil { // the job may still fit, so this is not fatal
 			slog.Warn("chat_model_release_failed", "error", err)
@@ -162,7 +192,11 @@ func (a *SDServerAdapter) run(ctx context.Context, path string, body any, maxRes
 			}
 		}()
 	}
+	return work()
+}
 
+// run submits one job and returns it once it has completed. The caller holds the GPU lane.
+func (a *SDServerAdapter) run(ctx context.Context, path string, body any, maxResponse int64, t *tracker) (job, error) {
 	current, err := a.call(ctx, http.MethodPost, path, body, maxResponse)
 	if err != nil {
 		return job{}, err
@@ -175,6 +209,7 @@ func (a *SDServerAdapter) run(ctx context.Context, path string, body any, maxRes
 	ticker := time.NewTicker(a.pollInterval)
 	defer ticker.Stop()
 	for {
+		t.update(current.Progress)
 		switch current.Status {
 		case "completed":
 			return current, nil

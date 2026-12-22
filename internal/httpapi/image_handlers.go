@@ -45,7 +45,8 @@ func buildImagePrompt(prompt, context string) string {
 	return "Context from the conversation:\n" + context + "\n\nImage to create:\n" + prompt
 }
 
-// handleImageGeneration runs one image job through the exclusive image lane and returns the PNG.
+// handleImageGeneration runs one image job through the exclusive image lane and returns the PNG. A client
+// that accepts lines of JSON gets "progress" lines first, then "picture" and "done", or "error".
 func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.requireOwner(w, r)
 	if !ok || !s.allowRate(w, r, "image:"+owner, 10) {
@@ -99,13 +100,28 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), imageTimeout)
 	defer cancel()
-	png, err := s.images.Generate(ctx, image.Request{
+	req := image.Request{
 		Model:  payload.Model,
 		Prompt: buildImagePrompt(payload.Prompt, payload.Context),
 		Width:  payload.Width, // the engine adapter bounds both
 		Height: payload.Height,
 		Source: source,
-	})
+	}
+	if wantsLines(r) {
+		out := startLines(w)
+		defer out.close()
+		if err := s.images.Generate(ctx, []image.Request{req}, func(p image.Progress) {
+			out.send(map[string]any{"progress": p})
+		}, out.picture); err != nil {
+			s.failLines(r, out, "image_generation_failed", err)
+			return
+		}
+		out.send(map[string]any{"done": true})
+		return
+	}
+
+	var png []byte
+	err := s.images.Generate(ctx, []image.Request{req}, nil, func(_ int, img []byte) error { png = img; return nil })
 	if errors.Is(err, image.ErrNotSetUp) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
