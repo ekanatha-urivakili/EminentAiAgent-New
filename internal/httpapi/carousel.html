@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carousel Studio · EminentAI</title>
+<style>
+  :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #182d27; background: #f3f4ee; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 30px 24px 56px; max-width: 1220px; }
+  header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #cdd4cb; padding-bottom: 18px; }
+  h1 { font: 500 clamp(2rem, 5vw, 3.6rem) Georgia, serif; letter-spacing: -.045em; margin: 0; }
+  h2 { font: 500 1.4rem Georgia, serif; margin: 0 0 12px; }
+  a { color: #265742; }
+  main { display: grid; grid-template-columns: minmax(280px, 390px) minmax(0, 1fr); gap: 32px; margin-top: 24px; align-items: start; }
+  section { background: #fff; border: 1px solid #dce1d8; border-radius: 16px; padding: 20px; }
+  form, #edit { display: grid; gap: 12px; }
+  #edit { margin-top: 20px; border-top: 1px solid #dce1d8; padding-top: 18px; }
+  label { display: grid; gap: 5px; font-size: .87rem; font-weight: 650; }
+  select, textarea, input, button { font: inherit; border: 1px solid #bdc9bf; border-radius: 8px; padding: 8px 10px; color: inherit; background: #fff; }
+  textarea { width: 100%; resize: vertical; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  button[type=submit] { background: #265742; color: #fff; border-color: #265742; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .row > label { flex: 1; }
+  .help, #status { font-size: .86rem; margin: 0; }
+  #status { min-height: 1.4em; }
+  #preview { display: block; width: min(100%, 440px); height: auto; margin: 18px auto; border: 1px solid #dce1d8; }
+  #slides button[aria-current=true] { background: #265742; color: #fff; border-color: #265742; }
+  #downloads { margin-bottom: 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; gap: 16px; } }
+</style>
+</head>
+<body>
+<header><h1>Carousel Studio</h1><a href="/">Back to chat</a></header>
+<main>
+  <section aria-label="Draft and edit">
+    <h2>Draft slides</h2>
+    <form id="draft">
+      <label>Source<select id="source"><option value="brief">My brief or source notes</option><option value="news">Trending news · Google Trends</option><option value="x">X trends · configured location</option></select></label>
+      <label id="brief-label">Brief<textarea id="brief" rows="5" maxlength="4096" placeholder="Topic, audience and key points. Paste your notes if starting from a social post."></textarea></label>
+      <label id="reference-label">Reference link (optional)<input id="reference" type="url" placeholder="https://www.instagram.com/p/…"></label>
+      <div class="row">
+        <label>Slides<select id="count"><option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option></select></label>
+        <label id="model-label">Ollama model<select id="model"><option value="">Gateway default</option></select></label>
+      </div>
+      <div class="row"><button id="generate" type="submit">Generate draft</button><button id="blank" type="button">Start with blank slides</button><button id="cancel" type="button" hidden>Stop</button></div>
+      <p id="status" role="status"></p>
+    </form>
+    <div id="edit" hidden>
+      <h2>Edit this slide</h2>
+      <label>Title<input id="title" maxlength="120"></label>
+      <label>Body<textarea id="body" rows="4" maxlength="550"></textarea></label>
+      <a id="source-link" target="_blank" rel="noopener noreferrer" hidden>Open original source</a>
+    </div>
+  </section>
+  <section aria-label="Theme and preview">
+    <div class="row">
+      <label>Theme<select id="theme"><option value="editorial">Editorial</option><option value="notebook">Lined notebook</option><option value="midnight">Midnight</option><option value="minimal">Minimal</option></select></label>
+      <label>Accent<input id="accent" type="color"></label>
+      <label>Background<input id="background" type="color"></label>
+    </div>
+    <canvas id="preview" width="1080" height="1350" aria-label="Carousel slide preview"></canvas>
+    <div class="row" id="slides" aria-label="Slides"></div>
+    <div class="row" style="margin-top:12px"><button id="prepare" type="button" disabled>Prepare PNG downloads</button><button id="copy" type="button" disabled>Copy caption &amp; sources</button></div>
+    <ul id="downloads" aria-label="Slide downloads"></ul>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const themes = {
+    editorial: { bg: '#f4eddf', ink: '#242525', accent: '#a94c32', heading: 'Georgia, serif', body: 'system-ui, sans-serif' },
+    notebook: { bg: '#fffdf2', ink: '#1e3650', accent: '#9f3850', heading: '"Chalkboard SE", "Comic Sans MS", cursive', body: '"Chalkboard SE", "Comic Sans MS", cursive' },
+    midnight: { bg: '#192338', ink: '#f8f3e8', accent: '#57e1b2', heading: 'system-ui, sans-serif', body: 'system-ui, sans-serif' },
+    minimal: { bg: '#fbfbfa', ink: '#171717', accent: '#444a68', heading: 'system-ui, sans-serif', body: 'system-ui, sans-serif' },
+  };
+  let slides = [], active = 0, label = '', pending;
+  const canvas = $('preview');
+  const status = (text) => { $('status').textContent = text; };
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('eai.carousel.theme')) || {}; } catch { return {}; } })();
+  $('theme').value = Object.hasOwn(themes, saved.name) ? saved.name : 'editorial';
+  $('accent').value = /^#[\da-f]{6}$/i.test(saved.accent) ? saved.accent : themes[$('theme').value].accent;
+  $('background').value = /^#[\da-f]{6}$/i.test(saved.background) ? saved.background : themes[$('theme').value].bg;
+
+  function wrap(g, text, font, width) {
+    g.font = font;
+    return text.split('\n').flatMap((paragraph) => {
+      const lines = [];
+      let line = '';
+      for (const word of paragraph.trim().split(/\s+/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && g.measureText(next).width > width) { lines.push(line); line = word; }
+        else line = next;
+      }
+      return [...lines, line];
+    });
+  }
+
+  function draw(index) {
+    const g = canvas.getContext('2d');
+    const name = $('theme').value;
+    const t = themes[name], accent = $('accent').value;
+    const s = slides[index];
+    const left = 96, width = 888;
+    g.fillStyle = $('background').value;
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    if (name === 'notebook') {
+      g.fillStyle = '#e0e9f1';
+      for (let y = 65; y < 1350; y += 60) g.fillRect(0, y, 1080, 2);
+      g.fillStyle = '#e6a3a3'; g.fillRect(64, 0, 2, 1350);
+    }
+    g.fillStyle = accent;
+    g.fillRect(left, 115, name === 'editorial' ? width : 74, 7);
+    g.fillStyle = t.ink;
+    if (!s) {
+      g.font = `bold 68px ${t.heading}`;
+      g.fillText('Your slides', left, 300, width);
+      return true;
+    }
+    let titleFont, bodyFont, titleLines, bodyLines, titleHeight, bodyHeight;
+    for (let size = 86; size >= 40; size -= 4) {
+      const bodySize = Math.max(27, Math.round(size * .54));
+      titleFont = `bold ${size}px ${t.heading}`;
+      bodyFont = `${bodySize}px ${t.body}`;
+      titleLines = wrap(g, s.title, titleFont, width);
+      bodyLines = wrap(g, s.lines.join('\n'), bodyFont, width);
+      titleHeight = Math.round(size * 1.15); bodyHeight = Math.round(bodySize * 1.4);
+      if (titleLines.length * titleHeight + bodyLines.length * bodyHeight <= 865) break;
+    }
+    let y = 230;
+    g.font = titleFont;
+    for (const line of titleLines) { g.fillText(line, left, y, width); y += titleHeight; }
+    y += 20; g.font = bodyFont;
+    for (const line of bodyLines) {
+      if (y > 1165) return false;
+      g.fillText(line, left, y, width); y += bodyHeight;
+    }
+    g.fillStyle = t.ink;
+    g.font = '28px system-ui, sans-serif';
+    g.fillText(label, left, 1240, 700);
+    g.textAlign = 'right'; g.fillText(`${index + 1} / ${slides.length}`, 984, 1240); g.textAlign = 'left';
+    return true;
+  }
+
+  function clearDownloads() {
+    $('downloads').replaceChildren();
+  }
+
+  function selectSlide(index) {
+    active = index;
+    const s = slides[index];
+    $('edit').hidden = !s;
+    $('prepare').disabled = $('copy').disabled = !s;
+    if (s) {
+      $('title').value = s.title;
+      $('body').value = s.lines.join('\n');
+      $('source-link').hidden = !s.url;
+      if (s.url) $('source-link').href = s.url;
+    }
+    $('slides').replaceChildren(...slides.map((_, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = i + 1;
+      b.setAttribute('aria-label', `Slide ${i + 1}`);
+      b.setAttribute('aria-current', String(i === active));
+      b.onclick = () => { selectSlide(i); $('slides').children[i].focus(); };
+      return b;
+    }));
+    draw(active);
+  }
+
+  function showDraft(data) {
+    slides = data.slides; label = data.label; clearDownloads(); selectSlide(0);
+    status(`${slides.length} slides ready to edit.`);
+  }
+
+  $('source').onchange = () => {
+    const brief = $('source').value === 'brief';
+    $('brief-label').hidden = $('reference-label').hidden = $('model-label').hidden = !brief;
+    $('generate').textContent = brief ? 'Generate draft' : 'Fetch and draft';
+  };
+  function setBusy(busy) {
+    $('generate').disabled = $('blank').disabled = busy;
+    $('cancel').hidden = !busy;
+  }
+  $('cancel').onclick = () => pending?.abort();
+  $('draft').onsubmit = async (e) => {
+    e.preventDefault();
+    const source = $('source').value, brief = $('brief').value.trim();
+    if (source === 'brief' && !brief) { status('Enter a brief or start with blank slides.'); return; }
+    let reference;
+    if (source === 'brief' && $('reference').value) {
+      try {
+        reference = new URL($('reference').value);
+        if (reference.protocol !== 'https:' || reference.username || reference.password) throw new Error();
+      } catch { status('Enter a public HTTPS reference link.'); return; }
+    }
+    pending = new AbortController(); setBusy(true);
+    status(source === 'brief' ? 'Ollama is drafting the copy…' : 'Fetching current results…');
+    try {
+      const resp = await fetch('/api/carousel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: pending.signal,
+        body: JSON.stringify({ source, brief: source === 'brief' ? brief : '', model: $('model').value, count: Number($('count').value) }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(resp.status === 401 ? 'Sign in through EminentAI, then reopen Carousel Studio.' : data.error || `HTTP ${resp.status}`);
+      if (reference) data.slides[0].url = reference.href;
+      showDraft(data);
+    } catch (err) { status(err.name === 'AbortError' ? 'Stopped.' : err.message); }
+    finally { pending = null; setBusy(false); }
+  };
+  $('blank').onclick = () => showDraft({
+    label: '', slides: Array.from({ length: Number($('count').value) }, () => ({ title: '', lines: [] })),
+  });
+  const update = () => {
+    slides[active].title = $('title').value;
+    slides[active].lines = $('body').value.split('\n');
+    clearDownloads();
+    status(draw(active) ? '' : 'This slide has too much text. Shorten the body before exporting.');
+  };
+  $('title').oninput = $('body').oninput = update;
+  const updateTheme = () => {
+    try { localStorage.setItem('eai.carousel.theme', JSON.stringify({ name: $('theme').value, accent: $('accent').value, background: $('background').value })); } catch {}
+    clearDownloads(); draw(active);
+  };
+  $('theme').onchange = () => {
+    const t = themes[$('theme').value];
+    $('accent').value = t.accent; $('background').value = t.bg; updateTheme();
+  };
+  $('accent').oninput = $('background').oninput = updateTheme;
+  $('prepare').onclick = () => {
+    clearDownloads();
+    const links = [];
+    for (let i = 0; i < slides.length; i++) {
+      if (!draw(i)) { clearDownloads(); selectSlide(i); status('Shorten this slide before exporting.'); return; }
+      const a = document.createElement('a'), item = document.createElement('li');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `slide-${String(i + 1).padStart(2, '0')}.png`;
+      a.textContent = `Download slide ${i + 1}`;
+      item.append(a); links.push(item);
+    }
+    draw(active); $('downloads').replaceChildren(...links);
+    status('Your 1080 × 1350 PNGs are ready.');
+  };
+  $('copy').onclick = async () => {
+    const text = slides.map((s) => [s.title, ...s.lines, s.url].filter(Boolean).join('\n')).join('\n\n');
+    try { await navigator.clipboard.writeText(text); status('Caption and sources copied.'); }
+    catch { status('Clipboard access is unavailable in this browser.'); }
+  };
+  fetch('/api/models').then((r) => r.json()).then((data) => {
+    for (const model of data.models || []) if (typeof model === 'string') $('model').add(new Option(model, model));
+  }).catch(() => {});
+  draw(0);
+</script>
+</body>
+</html>

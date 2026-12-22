@@ -172,6 +172,8 @@ Links work for pictures and for pages with a preview picture, when the site's `r
 
 A progress bar shows the real state of the engine for pictures, sets and videos. Stop keeps the pictures of a set that are already done.
 
+For Instagram carousels, open **+ → Instagram carousel**. [Carousel Studio](docs/carousel.md) drafts copy locally, lets you switch themes, and exports 1080 × 1350 slides. It also supports on-demand Google Trends news and configured X trends.
+
 `/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
 
 ### Logs

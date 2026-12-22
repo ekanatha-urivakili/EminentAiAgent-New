@@ -192,6 +192,8 @@ func (s *Server) originAllowed(origin, host string) bool {
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /{$}", s.handleUI)
 	s.mux.HandleFunc("GET /c/{id}", s.handleUI) // deep link to a chat; the page reads the id itself
+	s.mux.HandleFunc("GET /carousel", s.handleCarouselUI)
+	s.mux.HandleFunc("POST /api/carousel", s.handleCarousel)
 	s.mux.HandleFunc("GET /livez", s.handleLivez)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("GET /api/health", s.handleReadyz)
