@@ -41,6 +41,12 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		"images":    len(imageModels) > 0,
 
 		"image_models": imageModels,
+		"video":        s.canVideo(r.Context()),
 		"voice":        s.voice != nil && s.voiceReady(r.Context()),
 	})
+}
+
+func (s *Server) canVideo(ctx context.Context) bool {
+	engine, ok := s.images.(image.VideoEngine)
+	return ok && engine.CanVideo(ctx)
 }

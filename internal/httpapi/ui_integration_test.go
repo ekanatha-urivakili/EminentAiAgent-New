@@ -208,3 +208,48 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// Deleting one message keeps the rest of the chat, removes its images and never touches another account.
+func TestUI_DeleteOneMessage(t *testing.T) {
+	ts := newTestServer(t, openTestDB(t))
+	alice, bob := register(t, ts.URL, "alice@x.io"), register(t, ts.URL, "bob@x.io")
+	_, branch := alice.newConversation("Trip")
+	_, up := alice.do("POST", "/api/uploads", obj{"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngHeader)})
+	imageURL := up["url"].(string)
+
+	add := func(role, content string) string {
+		t.Helper()
+		code, out := alice.do("POST", "/api/branches/"+branch+"/messages", obj{"role": role, "content": content})
+		if code != http.StatusCreated {
+			t.Fatalf("append: %d %v", code, out)
+		}
+		return out["message"].(obj)["id"].(string)
+	}
+	thread := func() string {
+		t.Helper()
+		_, out := alice.do("GET", "/api/branches/"+branch+"/messages", nil)
+		var texts []string
+		for _, m := range out["messages"].([]any) {
+			texts = append(texts, m.(obj)["content"].(string))
+		}
+		return strings.Join(texts, "|")
+	}
+	first := add("user", "one")
+	middle := add("assistant", "![two]("+imageURL+")")
+	last := add("user", "three")
+
+	if code, _ := bob.do("DELETE", "/api/messages/"+middle, nil); code != http.StatusNotFound {
+		t.Fatalf("bob deleted alice's message: %d", code)
+	}
+	for _, step := range []struct{ id, want string }{{middle, "one|three"}, {last, "one"}, {first, ""}} {
+		if code, out := alice.do("DELETE", "/api/messages/"+step.id, nil); code != http.StatusOK {
+			t.Fatalf("delete: %d %v", code, out)
+		}
+		if got := thread(); got != step.want {
+			t.Fatalf("thread is %q, want %q", got, step.want)
+		}
+	}
+	if code, _, _ := alice.raw("GET", imageURL, nil); code != http.StatusNotFound {
+		t.Errorf("image of a deleted message is still served: %d", code)
+	}
+}

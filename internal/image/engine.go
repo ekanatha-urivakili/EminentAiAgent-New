@@ -32,6 +32,7 @@ type Request struct {
 	Width  int
 	Height int
 	Steps  int
+	Source []byte // a PNG or JPEG to change as the prompt says; empty draws from the prompt alone
 }
 
 // Engine isolates the unstable native stable-diffusion.cpp HTTP API behind a stable Go interface.
@@ -88,13 +89,15 @@ type submitBody struct {
 	Height       int          `json:"height"`
 	SampleParams sampleParams `json:"sample_params"`
 	OutputFormat string       `json:"output_format"`
+	RefImages    []string     `json:"ref_images,omitempty"` // base64
 }
 
 type job struct {
 	ID     string `json:"id"`
 	Status string `json:"status"` // queued | generating | completed | failed | cancelled
 	Result *struct {
-		Images []struct {
+		B64JSON string `json:"b64_json"` // a video job returns one file here
+		Images  []struct {
 			B64JSON string `json:"b64_json"`
 		} `json:"images"`
 	} `json:"result"`
@@ -106,17 +109,15 @@ type job struct {
 // Generate acquires the exclusive image GPU lane, submits a bounded job and waits for its image.
 // If ctx ends first, the job is cancelled so that it does not keep the GPU busy.
 func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, error) {
-	if req.Width <= 0 || req.Width > 1024 {
-		req.Width = 768
-	}
-	if req.Height <= 0 || req.Height > 1024 {
-		req.Height = 768
-	}
+	req.Width, req.Height = side(req.Width), side(req.Height)
 	var choice *modelChoice
 	if a.bridge != nil {
 		m, err := pick(a.Models(ctx), req.Model)
 		if err != nil {
 			return nil, err
+		}
+		if len(req.Source) > 0 && !m.Edits {
+			return nil, ErrCannotEdit
 		}
 		choice = m.choice()
 		if req.Steps <= 0 {
@@ -127,13 +128,31 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 		req.Steps = 4
 	}
 
+	var refs []string
+	if len(req.Source) > 0 {
+		refs = []string{base64.StdEncoding.EncodeToString(req.Source)}
+	}
+	done, err := a.run(ctx, "/sdcpp/v1/img_gen", submitBody{
+		RefImages: refs,
+		Model:     choice,
+		Prompt:    req.Prompt, Width: req.Width, Height: req.Height,
+		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
+	}, maxJobResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	return decodeImage(done)
+}
+
+// run takes the exclusive GPU lane, submits one job and returns it once it has completed.
+func (a *SDServerAdapter) run(ctx context.Context, path string, body any, maxResponse int64) (job, error) {
 	lease, err := a.ctrl.Acquire(ctx, admission.PriorityImage)
 	if err != nil {
-		return nil, fmt.Errorf("acquire image gpu lane: %w", err)
+		return job{}, fmt.Errorf("acquire image gpu lane: %w", err)
 	}
 	defer lease.Release()
 	if a.bridge != nil {
-		if err := a.release(ctx); err != nil { // the image may still fit, so this is not fatal
+		if err := a.release(ctx); err != nil { // the job may still fit, so this is not fatal
 			slog.Warn("chat_model_release_failed", "error", err)
 		}
 		// The engine must be gone before the lane is free, or the chat model reloads next to it.
@@ -144,16 +163,12 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 		}()
 	}
 
-	current, err := a.call(ctx, http.MethodPost, "/sdcpp/v1/img_gen", submitBody{
-		Model:  choice,
-		Prompt: req.Prompt, Width: req.Width, Height: req.Height,
-		SampleParams: sampleParams{SampleSteps: req.Steps}, OutputFormat: "png",
-	})
+	current, err := a.call(ctx, http.MethodPost, path, body, maxResponse)
 	if err != nil {
-		return nil, err
+		return job{}, err
 	}
 	if current.ID == "" {
-		return nil, errors.New("sd-server did not return a job id")
+		return job{}, errors.New("sd-server did not return a job id")
 	}
 	jobPath := "/sdcpp/v1/jobs/" + url.PathEscape(current.ID)
 
@@ -162,35 +177,43 @@ func (a *SDServerAdapter) Generate(ctx context.Context, req Request) ([]byte, er
 	for {
 		switch current.Status {
 		case "completed":
-			return decodeImage(current)
+			return current, nil
 		case "failed", "cancelled":
 			detail := "no details"
 			if current.Error != nil && current.Error.Message != "" {
 				detail = current.Error.Message
 			}
-			return nil, fmt.Errorf("sd-server job %s: %s", current.Status, detail)
+			return job{}, fmt.Errorf("sd-server job %s: %s", current.Status, detail)
 		}
 		select {
 		case <-ctx.Done():
 			a.cancelJob(ctx, jobPath)
-			return nil, ctx.Err()
+			return job{}, ctx.Err()
 		case <-ticker.C:
 		}
-		if current, err = a.call(ctx, http.MethodGet, jobPath, nil); err != nil {
+		if current, err = a.call(ctx, http.MethodGet, jobPath, nil, maxResponse); err != nil {
 			a.cancelJob(ctx, jobPath)
-			return nil, err
+			return job{}, err
 		}
 	}
+}
+
+// side bounds one edge of the picture. The models work in steps of 16 pixels.
+func side(n int) int {
+	if n < 256 || n > 1024 {
+		return 768
+	}
+	return n / 16 * 16
 }
 
 // cancelJob is best effort and runs even though ctx may already be done.
 func (a *SDServerAdapter) cancelJob(ctx context.Context, jobPath string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
 	defer cancel()
-	_, _ = a.call(ctx, http.MethodPost, jobPath+"/cancel", nil)
+	_, _ = a.call(ctx, http.MethodPost, jobPath+"/cancel", nil, maxJobResponseBytes)
 }
 
-func (a *SDServerAdapter) call(ctx context.Context, method, path string, payload any) (job, error) {
+func (a *SDServerAdapter) call(ctx context.Context, method, path string, payload any, maxResponse int64) (job, error) {
 	var body io.Reader
 	if payload != nil {
 		raw, err := json.Marshal(payload)
@@ -214,7 +237,7 @@ func (a *SDServerAdapter) call(ctx context.Context, method, path string, payload
 		return job{}, fmt.Errorf("sd-server status %d: %s", resp.StatusCode, bytes.TrimSpace(errBytes))
 	}
 	var out job
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJobResponseBytes)).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&out); err != nil {
 		return job{}, fmt.Errorf("decode sd-server response: %w", err)
 	}
 	return out, nil

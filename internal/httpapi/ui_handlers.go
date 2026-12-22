@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -275,15 +274,15 @@ func (s *Server) handleGetUpload(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err, "image not found", "load image")
 		return
 	}
-	writeImage(w, up)
+	writeUpload(w, r, up)
 }
 
-// writeImage sends stored bytes with their sniffed type. The global CSP and nosniff header still apply.
-func writeImage(w http.ResponseWriter, up store.Upload) {
+// writeUpload sends stored bytes with their sniffed type. The global CSP and nosniff header still apply.
+// Range requests are answered, which browsers need to play and seek a video.
+func writeUpload(w http.ResponseWriter, r *http.Request, up store.Upload) {
 	w.Header().Set("Content-Type", up.MediaType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(up.Bytes)))
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	_, _ = w.Write(up.Bytes)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(up.Bytes))
 }
 
 // ---- Sharing ----
@@ -471,5 +470,5 @@ func (s *Server) handleGetSharedUpload(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err, "image not found", "load image")
 		return
 	}
-	writeImage(w, up)
+	writeUpload(w, r, up)
 }

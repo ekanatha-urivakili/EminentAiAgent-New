@@ -230,6 +230,7 @@ func (s *Server) routes() {
 
 	// Phase 2 Conversation Tree & FTS routes
 	s.mux.HandleFunc("POST /api/images/generations", s.handleImageGeneration)
+	s.mux.HandleFunc("POST /api/videos/generations", s.handleVideoGeneration)
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/skills", s.handleListSkills)
 	s.mux.HandleFunc("GET /api/logs", s.handleListLogs)
@@ -246,6 +247,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/search", s.handleSearchMessages)
 	s.mux.HandleFunc("PATCH /api/conversations/{id}", s.handlePatchConversation)
 	s.mux.HandleFunc("PUT /api/messages/{id}/feedback", s.handleMessageFeedback)
+	s.mux.HandleFunc("DELETE /api/messages/{id}", s.handleDeleteMessage)
 
 	// Web UI: preferences, profile, image uploads and public read-only shares
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)

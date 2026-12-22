@@ -13,6 +13,7 @@ import (
 var (
 	ErrNotSetUp     = errors.New("image generation is not set up yet. Run host/engines.sh, then ./.start.sh.")
 	ErrUnknownModel = errors.New("that image model is not installed: run host/engines.sh")
+	ErrCannotEdit   = errors.New("that image model cannot change a photo: choose FLUX.2 Klein 4B")
 )
 
 // Model is one image model a user can choose.
@@ -21,6 +22,7 @@ type Model struct {
 	Name  string `json:"name"`
 	Hint  string `json:"hint"`
 	Steps int    `json:"-"`
+	Edits bool   `json:"edits"` // can change a photo that is given with the prompt
 
 	recipe    string
 	diffusion string
@@ -32,7 +34,7 @@ const textEncoder = "text_encoders/Qwen3-4B-Q4_K_M.gguf" // shared by both model
 // catalog lists the supported models, default first. host/engines.sh downloads the same files.
 var catalog = []Model{
 	{
-		ID: "flux2-klein", Name: "FLUX.2 Klein 4B", Hint: "fast", Steps: 4, recipe: "flux2-klein-4b",
+		ID: "flux2-klein", Name: "FLUX.2 Klein 4B", Hint: "fast, can edit photos", Steps: 4, Edits: true, recipe: "flux2-klein-4b",
 		diffusion: "diffusion_models/flux-2-klein-4b-Q4_0.gguf", vae: "vae/flux2-vae.safetensors",
 	},
 	{
@@ -54,7 +56,7 @@ func (m Model) choice() *modelChoice {
 // Models lists the image models whose files are all present.
 func (a *SDServerAdapter) Models(ctx context.Context) []Model {
 	if a.bridge == nil {
-		return []Model{{ID: "default", Name: "Image server", Hint: "model chosen by the server"}}
+		return []Model{{ID: "default", Name: "Image server", Hint: "model chosen by the server", Edits: true}}
 	}
 	engines, err := a.bridge.Engines(ctx)
 	if err != nil {

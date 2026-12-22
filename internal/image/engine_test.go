@@ -106,3 +106,16 @@ func TestGenerate_CancelsTheJobWhenTheCallerLeaves(t *testing.T) {
 	}
 	laneIsFree(t, ctrl)
 }
+
+func TestGenerate_SendsThePhotoToEdit(t *testing.T) {
+	f := &fakeServer{final: `{"id":"job_1","status":"completed","result":{"images":[{"b64_json":"aW1hZ2U="}]},"error":null}`}
+	a, _ := f.start(t)
+	if _, err := a.Generate(context.Background(), Request{Prompt: "blue", Width: 577, Height: 100, Source: []byte("photo")}); err != nil {
+		t.Fatal(err)
+	}
+	body := f.submitted.Load().(map[string]any)
+	refs, _ := body["ref_images"].([]any)
+	if len(refs) != 1 || refs[0] != "cGhvdG8=" || body["width"] != 576.0 || body["height"] != 768.0 {
+		t.Errorf("unexpected submission %v", body)
+	}
+}

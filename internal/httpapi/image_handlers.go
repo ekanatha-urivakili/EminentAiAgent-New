@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,8 +17,9 @@ import (
 const (
 	maxImagePromptBytes  = 4 << 10 // the request asks for an image; long text is trimmed, not sent
 	maxImageContextBytes = 8 << 10 // recent chat turns sent along for context
-	maxImageBodyBytes    = 1 << 20 // well above both limits, so long context is trimmed and not refused
-	imageTimeout         = 6 * time.Minute
+	// Room for a photo to edit, and well above both text limits, so long context is trimmed and not refused.
+	maxImageBodyBytes = maxUploadBytes*4/3 + 1<<20
+	imageTimeout      = 6 * time.Minute
 )
 
 // imageGenerationPayload is what the /generate-image command sends.
@@ -26,6 +28,11 @@ type imageGenerationPayload struct {
 	Model   string `json:"model,omitempty"`
 	Prompt  string `json:"prompt"`
 	Context string `json:"context,omitempty"`
+	// Image is a base64 PNG or JPEG to change as the prompt says. Width and Height give the size of the
+	// result, so that it keeps the shape of the photo without the gateway parsing the file.
+	Image  string `json:"image,omitempty"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
 
 // buildImagePrompt joins the user's request with the optional conversation context.
@@ -76,19 +83,34 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var source []byte
+	if payload.Image != "" {
+		raw, err := base64.StdEncoding.DecodeString(payload.Image)
+		if err != nil || len(raw) > maxUploadBytes {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the photo could not be read or is too large"})
+			return
+		}
+		if mediaType, _ := detectImageType(raw); mediaType != "image/png" && mediaType != "image/jpeg" {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "only PNG and JPEG photos can be edited"})
+			return
+		}
+		source = raw
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), imageTimeout)
 	defer cancel()
 	png, err := s.images.Generate(ctx, image.Request{
 		Model:  payload.Model,
 		Prompt: buildImagePrompt(payload.Prompt, payload.Context),
-		Width:  768,
-		Height: 768,
+		Width:  payload.Width, // the engine adapter bounds both
+		Height: payload.Height,
+		Source: source,
 	})
 	if errors.Is(err, image.ErrNotSetUp) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
-	if errors.Is(err, image.ErrUnknownModel) {
+	if errors.Is(err, image.ErrUnknownModel) || errors.Is(err, image.ErrCannotEdit) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
