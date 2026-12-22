@@ -166,6 +166,12 @@ Ollama removed image generation in v0.32.6, so image models that you pulled with
 
 Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
 
+`/remix-images` turns pictures you like into a new set: the same content in another theme, with a post text and a caption for each picture. Attach 1 to 4 pictures or screenshots, or paste a link, then name the theme and how many you want (1 to 6, otherwise 4): `/remix-images 5 images, retro travel poster`. The chat model reads the originals and writes a plan, and the pictures are drawn from that plan only, so faces, logos and watermarks are not copied. Its reply also lists the text of the original. The chat model must support vision.
+
+Links work for pictures and for pages with a preview picture, when the site's `robots.txt` lets apps in. Instagram does not, so save the post or take a screenshot and drop it into the chat. For a post with several slides that is the better way anyway, because a link only leads to the first one. Check the rights before you publish something based on another person's work.
+
+A progress bar shows the real state of the engine for pictures, sets and videos. Stop keeps the pictures of a set that are already done.
+
 `/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
 
 ### Logs
@@ -323,7 +329,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── guardrails/            # Untrusted-content wrapping & strict JSON decoding
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
 │   ├── hostbridge/ & hostengine/ # Bridge client, and the engine supervisor inside the bridge
-│   ├── image/                 # Image model catalog & sd-server adapter
+│   ├── image/                 # Image model catalog, sd-server adapter & progress
 │   ├── policy/                # Tool & human-approval policy engine
 │   ├── prompt/                # Context-window budgeting & prompt assembly
 │   ├── qr/                    # QR codes for authenticator setup
@@ -331,7 +337,8 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── store/                 # PostgreSQL pgx data layer
 │   ├── voice/                 # Voice input checks & whisper-server adapter
 │   ├── webauthn/              # Passkey verification
-│   ├── webtools/              # Hardened web fetcher
+│   ├── remix/                 # Plans a new set of pictures from references
+│   ├── webtools/              # Hardened web fetcher & picture import
 │   └── workspace/             # Sandboxed workspace client/server
 └── migrations/                # Embedded PostgreSQL schema migrations
 ```

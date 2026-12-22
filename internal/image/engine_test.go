@@ -63,10 +63,16 @@ func laneIsFree(t *testing.T, ctrl *admission.Controller) {
 	lease.Release()
 }
 
+// one draws a single picture.
+func one(ctx context.Context, a *SDServerAdapter, req Request) (img []byte, err error) {
+	err = a.Generate(ctx, []Request{req}, nil, func(_ int, raw []byte) error { img = raw; return nil })
+	return img, err
+}
+
 func TestGenerate_SubmitsPollsAndDecodes(t *testing.T) {
 	f := &fakeServer{final: `{"id":"job_1","status":"completed","result":{"output_format":"png","images":[{"index":0,"b64_json":"aW1hZ2U="}]},"error":null}`}
 	a, ctrl := f.start(t)
-	img, err := a.Generate(context.Background(), Request{Prompt: "a fox", Width: 9999, Height: 512, Steps: 6})
+	img, err := one(context.Background(), a, Request{Prompt: "a fox", Width: 9999, Height: 512, Steps: 6})
 	if err != nil || string(img) != "image" {
 		t.Fatalf("got %q %v", img, err)
 	}
@@ -86,7 +92,7 @@ func TestGenerate_ReportsFailedAndEmptyJobs(t *testing.T) {
 		`{"id":"job_1","status":"completed","result":{"images":[{"b64_json":"%%"}]}}`:     "decode",
 	} {
 		a, ctrl := (&fakeServer{final: final}).start(t)
-		if _, err := a.Generate(context.Background(), Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := one(context.Background(), a, Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", final, err)
 		}
 		laneIsFree(t, ctrl)
@@ -98,7 +104,7 @@ func TestGenerate_CancelsTheJobWhenTheCallerLeaves(t *testing.T) {
 	a, ctrl := f.start(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if _, err := a.Generate(ctx, Request{Prompt: "x"}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := one(ctx, a, Request{Prompt: "x"}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
 	}
 	if !f.cancelled.Load() {
@@ -110,7 +116,7 @@ func TestGenerate_CancelsTheJobWhenTheCallerLeaves(t *testing.T) {
 func TestGenerate_SendsThePhotoToEdit(t *testing.T) {
 	f := &fakeServer{final: `{"id":"job_1","status":"completed","result":{"images":[{"b64_json":"aW1hZ2U="}]},"error":null}`}
 	a, _ := f.start(t)
-	if _, err := a.Generate(context.Background(), Request{Prompt: "blue", Width: 577, Height: 100, Source: []byte("photo")}); err != nil {
+	if _, err := one(context.Background(), a, Request{Prompt: "blue", Width: 577, Height: 100, Source: []byte("photo")}); err != nil {
 		t.Fatal(err)
 	}
 	body := f.submitted.Load().(map[string]any)

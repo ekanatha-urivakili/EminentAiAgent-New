@@ -30,7 +30,7 @@ const (
 // VideoEngine makes short clips as WebM files.
 type VideoEngine interface {
 	CanVideo(ctx context.Context) bool
-	Video(ctx context.Context, prompt string) ([]byte, error)
+	Video(ctx context.Context, prompt string, onProgress func(Progress)) ([]byte, error)
 }
 
 // CanVideo reports whether every file of the video model is present.
@@ -52,11 +52,11 @@ func (a *SDServerAdapter) CanVideo(ctx context.Context) bool {
 }
 
 // Video draws a clip from the prompt. It holds the GPU for minutes; ctx cancels the job.
-func (a *SDServerAdapter) Video(ctx context.Context, prompt string) ([]byte, error) {
+func (a *SDServerAdapter) Video(ctx context.Context, prompt string, onProgress func(Progress)) ([]byte, error) {
 	if !a.CanVideo(ctx) {
 		return nil, ErrNoVideo
 	}
-	done, err := a.run(ctx, "/sdcpp/v1/vid_gen", map[string]any{
+	body := map[string]any{
 		"model":  modelChoice{Recipe: "wan21-t2v", Models: map[string]string{"diffusion_model": videoModel, "t5xxl": videoEncoder, "tae": videoDecoder}},
 		"lora":   []map[string]any{{"path": videoLoRA, "multiplier": 1}},
 		"prompt": prompt, "width": videoWidth, "height": videoHeight, "video_frames": videoFrames, "fps": videoFPS,
@@ -66,7 +66,13 @@ func (a *SDServerAdapter) Video(ctx context.Context, prompt string) ([]byte, err
 			// Short windows with little overlap smear the picture and double moving subjects.
 			"extra_tiling_args": "temporal_tile_frames=12,temporal_tile_overlap=4"},
 		"output_format": "webm",
-	}, maxVideoBytes*4/3+64<<10)
+	}
+	var done job
+	t := newTracker(videoSpans, 1, onProgress)
+	err := a.withEngine(ctx, t, func() (err error) {
+		done, err = a.run(ctx, "/sdcpp/v1/vid_gen", body, maxVideoBytes*4/3+64<<10, t)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

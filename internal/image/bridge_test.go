@@ -51,7 +51,7 @@ func fakeBridge(t *testing.T, files []string) (a *SDServerAdapter, ctrl *admissi
 
 func TestBridge_FreesMemoryAroundTheChosenModel(t *testing.T) {
 	a, ctrl, calls, job := fakeBridge(t, []string{textEncoder, catalog[0].diffusion, catalog[0].vae, catalog[1].diffusion, catalog[1].vae})
-	img, err := a.Generate(t.Context(), Request{Model: "z-image-turbo", Prompt: "a fox"})
+	img, err := one(t.Context(), a, Request{Model: "z-image-turbo", Prompt: "a fox"})
 	if err != nil || string(img) != "image" {
 		t.Fatalf("got %q %v", img, err)
 	}
@@ -72,12 +72,35 @@ func TestBridge_OffersOnlyCompleteModels(t *testing.T) {
 	if got := a.Models(t.Context()); len(got) != 1 || got[0].ID != "flux2-klein" {
 		t.Errorf("got %v", got)
 	}
-	if _, err := a.Generate(t.Context(), Request{Model: "z-image-turbo", Prompt: "x"}); !errors.Is(err, ErrUnknownModel) || len(calls()) != 0 {
+	if _, err := one(t.Context(), a, Request{Model: "z-image-turbo", Prompt: "x"}); !errors.Is(err, ErrUnknownModel) || len(calls()) != 0 {
 		t.Errorf("got %v after %v", err, calls())
 	}
 
 	none, _, _, _ := fakeBridge(t, nil)
-	if _, err := none.Generate(t.Context(), Request{Prompt: "x"}); !errors.Is(err, ErrNotSetUp) {
+	if _, err := one(t.Context(), none, Request{Prompt: "x"}); !errors.Is(err, ErrNotSetUp) {
 		t.Errorf("without any model got %v", err)
+	}
+}
+
+// Loading the model takes longer than drawing, so a set must not start the engine once per picture.
+func TestBridge_SetUsesOneEngineStart(t *testing.T) {
+	a, ctrl, calls, _ := fakeBridge(t, []string{textEncoder, catalog[0].diffusion, catalog[0].vae})
+	var got []int
+	reqs := []Request{{Prompt: "a"}, {Prompt: "b"}, {Prompt: "c"}}
+	err := a.Generate(t.Context(), reqs, nil, func(i int, _ []byte) error { got = append(got, i); return nil })
+	if err != nil || !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatalf("got pictures %v, %v", got, err)
+	}
+	if got := calls(); !slices.Equal(got, []string{"release chat", "generate", "generate", "generate", "stop"}) {
+		t.Errorf("order was %v", got)
+	}
+	laneIsFree(t, ctrl)
+
+	stop := errors.New("the page went away")
+	if err := a.Generate(t.Context(), reqs, nil, func(int, []byte) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("got %v", err)
+	}
+	if got := calls()[5:]; !slices.Equal(got, []string{"release chat", "generate", "stop"}) {
+		t.Errorf("after an error the order was %v", got)
 	}
 }

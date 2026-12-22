@@ -99,12 +99,12 @@ type slowEngine struct{}
 
 func (slowEngine) Models(context.Context) []image.Model { return nil }
 
-func (slowEngine) Generate(ctx context.Context, _ image.Request) ([]byte, error) {
+func (slowEngine) Generate(ctx context.Context, _ []image.Request, _ func(image.Progress), onImage func(int, []byte) error) error {
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	case <-time.After(400 * time.Millisecond):
-		return pngHeader, nil
+		return onImage(0, pngHeader)
 	}
 }
 

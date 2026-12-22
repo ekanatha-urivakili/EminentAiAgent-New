@@ -116,7 +116,7 @@ func Fetch(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("build fetch request: %w", err)
 	}
-	req.Header.Set("User-Agent", "EminentAI-Local/1.0")
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
