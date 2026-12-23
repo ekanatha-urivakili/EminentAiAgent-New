@@ -133,7 +133,8 @@ Step 6 can start when every row says "New app".
 | Chat | Temporary chats, voice input, reading aloud | Classic |
 | Chats | Projects, archive | Classic |
 | Shared chat | The public read-only page | Classic |
-| Agents | Runs, approvals | Classic |
+| Agents | Runs, model picker (Ollama/OpenAI/Claude), approvals | New app |
+| Guide & FAQs | Searchable feature guide, copyable/tryable examples, FAQs | New app |
 | Space | Upload, find, delete | Classic |
 | Dot | Notes, alerts | Classic; the new app shows the unread count |
 | Plugins | Connectors, Buffer | Classic |

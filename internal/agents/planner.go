@@ -86,11 +86,22 @@ func newModelStep(m Model, model string, def Definition, ws Workspace) agent.Mod
 			}
 			lastErr = err
 			req.Messages = append(slices.Clone(msgs),
-				ollama.Message{Role: "assistant", Content: clip(reply.Content, 1000)},
+				ollama.Message{Role: "assistant", Content: rejectedSummary(reply)},
 				ollama.Message{Role: "user", Content: "That reply was rejected: " + clip(err.Error(), 300) + "."})
 		}
 		return agent.StepProposal{}, fmt.Errorf("model output failed validation: %w", lastErr)
 	}
+}
+
+// rejectedSummary turns a failed turn into a non-empty assistant message so every provider sees alternating roles.
+func rejectedSummary(reply ollama.Message) string {
+	if s := strings.TrimSpace(reply.Content); s != "" {
+		return clip(s, 1000)
+	}
+	if len(reply.ToolCalls) > 0 {
+		return "[attempted tool call: " + clip(reply.ToolCalls[0].Function.Name, 80) + "]"
+	}
+	return "[empty reply]"
 }
 
 // wireName maps a policy tool name to one that function-calling templates accept.

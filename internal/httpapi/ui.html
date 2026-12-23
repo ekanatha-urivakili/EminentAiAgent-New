@@ -973,6 +973,10 @@
             <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-archive"/></svg>
             <span>Archived chats</span>
           </button>
+          <a class="sb-item" id="navGuide" href="/app/guide">
+            <svg class="ic sm" viewBox="0 0 24 24"><use href="#i-file"/></svg>
+            <span>Guide &amp; FAQs</span>
+          </a>
         </div>
       </nav>
 
@@ -1168,11 +1172,13 @@
           <div class="card">
             <form id="agentForm" class="toolbar">
               <select id="agentSelect" class="input-box" aria-label="Agent"></select>
+              <select id="agentModelSelect" class="input-box" aria-label="Agent model"></select>
               <input id="goal" class="input-box" style="flex:1;min-width:220px" type="text" placeholder="What should the agent do?" aria-label="Goal" autocomplete="off" maxlength="4096" required />
               <button class="btn primary" id="runBtn" type="submit">Run</button>
               <button class="btn danger" id="cancelRunBtn" type="button" disabled>Stop</button>
             </form>
             <p class="muted" id="agentDesc" style="margin:10px 0 0;font-size:.88rem"></p>
+            <p class="muted" id="agentModelNote" style="margin:6px 0 0;font-size:.82rem"></p>
           </div>
           <div class="panel warn" id="approval" hidden>
             <div id="approvalText"></div>
@@ -2182,6 +2188,7 @@
       $('voiceState').textContent = state.voice ? 'Ready. Use the microphone in the message box.' : 'Not set up. Run host/engines.sh, then ./.start.sh.';
       const current = currentModel();
       $('modelName').textContent = modelLabel(current) || 'Default';
+      populateAgentModels();
       updateEmptyHeading(); // it says where messages go
       const thinks = modelCan(current, 'thinking');
       if (!thinks) state.think = false;
@@ -4671,7 +4678,41 @@
 
     // ---------- Agents ----------
     let catalog = []; let runId = null; let pendingApproval = null;
+    function populateAgentModels() {
+      const sel = $('agentModelSelect');
+      if (!sel) return;
+      const prev = sel.value;
+      const grouped = new Map();
+      for (const m of state.models || []) {
+        const prov = modelProvider(m) || 'Local (Ollama)';
+        if (!grouped.has(prov)) grouped.set(prov, []);
+        grouped.get(prov).push(m);
+      }
+      const entries = [...grouped.entries()].sort(([a], [b]) => Number(a !== 'Local (Ollama)') - Number(b !== 'Local (Ollama)') || a.localeCompare(b));
+      const nodes = [];
+      if (entries.length > 1) {
+        for (const [prov, list] of entries) {
+          const og = h('optgroup', { label: prov });
+          for (const m of list) og.append(h('option', { value: m, text: modelLabel(m) }));
+          nodes.push(og);
+        }
+      } else {
+        for (const m of state.models || []) nodes.push(h('option', { value: m, text: modelLabel(m) }));
+      }
+      sel.replaceChildren(...nodes);
+      sel.value = (prev && (state.models || []).includes(prev)) ? prev : currentModel();
+      updateAgentModelNote();
+    }
+    function updateAgentModelNote() {
+      const m = $('agentModelSelect')?.value || currentModel();
+      const prov = modelProvider(m);
+      $('agentModelNote').textContent = prov
+        ? `Cloud model (${prov}): workspace excerpts read by this agent are sent to ${prov}.`
+        : m ? 'Local model (Ollama): workspace files stay on your own hardware.' : '';
+    }
+    $('agentModelSelect').addEventListener('change', updateAgentModelNote);
     function loadAgentsOnce() {
+      populateAgentModels();
       if (state.agentsLoaded) return;
       state.agentsLoaded = true;
       api('/api/agents').then((data) => {
@@ -4691,10 +4732,22 @@
       pendingApproval = run.pending_approval || null; show($('approval'), !!pendingApproval);
       if (pendingApproval) {
         const args = Object.entries(pendingApproval.args).map(([k, v]) => `${k}: ${v}`).join('\n');
-        $('approvalText').textContent = `Allow ${pendingApproval.tool}?\n\n${args}\n\nReason: ${pendingApproval.reason}`;
+        const taintNote = pendingApproval.taint_forced ? '\n\nWarning: Untrusted external data was read in this run.' : '';
+        $('approvalText').textContent = `Allow ${pendingApproval.tool}?\n\n${args}\n\nReason: ${pendingApproval.reason}${taintNote}`;
       }
       const ended = run.state === 'done' || run.state === 'halted';
-      $('answer').textContent = run.state === 'done' ? run.final_answer : run.state === 'halted' ? 'Stopped: ' + run.halt_reason : run.state === 'awaiting_approval' ? 'Waiting for approval.' : 'Working…';
+      const ans = $('answer');
+      ans.replaceChildren();
+      const head = `${run.agent} · ${run.model}${run.tainted ? ' · Tainted (external data read)' : ''}`;
+      ans.append(h('div', { class: 'muted', text: head }));
+      if (run.state === 'done') {
+        const body = h('div', { class: 'md' });
+        renderMarkdown(run.final_answer || '', body);
+        ans.append(body);
+      } else {
+        const msg = run.state === 'halted' ? 'Stopped: ' + run.halt_reason : run.state === 'awaiting_approval' ? 'Waiting for approval.' : 'Working…';
+        ans.append(h('p', { text: msg }));
+      }
       $('runBtn').disabled = !ended; $('cancelRunBtn').disabled = ended;
       return ended;
     }
@@ -4707,7 +4760,11 @@
     }
     $('agentForm').addEventListener('submit', async (e) => {
       e.preventDefault(); $('runBtn').disabled = true;
-      try { const run = await api('/api/agent/runs', 'POST', { agent: $('agentSelect').value, goal: $('goal').value.trim() }); runId = run.id; pollRun(run.id); }
+      try {
+        const model = $('agentModelSelect').value || undefined;
+        const run = await api('/api/agent/runs', 'POST', { agent: $('agentSelect').value, goal: $('goal').value.trim(), model });
+        runId = run.id; pollRun(run.id);
+      }
       catch (err) { toast(err.message); $('runBtn').disabled = false; }
     });
     $('cancelRunBtn').addEventListener('click', () => { if (runId) api(`/api/agent/runs/${runId}/cancel`, 'POST').catch((err) => toast(err.message)); });

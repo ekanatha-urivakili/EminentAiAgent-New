@@ -62,7 +62,8 @@ func TestWebApp_SamplesMatchTheGateway(t *testing.T) {
 	got := obj{
 		"me": get("/api/auth/me"), "conversations": get("/api/conversations"), "conversation": get("/api/conversations/" + conv["id"].(string)),
 		"thread": thread, "started": started, "file": file, "models": get("/api/models"), "skills": get("/api/skills"),
-		"search": get("/api/search?q=sample"), "notifications": get("/api/notifications"), "share": get("/api/conversations/" + conv["id"].(string) + "/share"),
+		"agents": get("/api/agents"), "search": get("/api/search?q=sample"), "notifications": get("/api/notifications"),
+		"share": get("/api/conversations/" + conv["id"].(string) + "/share"),
 	}
 	if os.Getenv("UPDATE_SAMPLES") != "" {
 		raw, _ := json.MarshalIndent(got, "", "  ")

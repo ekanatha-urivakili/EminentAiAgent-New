@@ -152,7 +152,12 @@ func anthropicMessages(msgs []ollama.Message) []object {
 			continue
 		}
 		if len(out) == 0 && role != "user" { // happens when older messages did not fit
-			out = append(out, object{"role": "user", "content": "[Earlier messages were left out.]"})
+			out = append(out, object{"role": "user", "content": []object{{"type": "text", "text": "[Earlier messages were left out.]"}}})
+		}
+		// Anthropic rejects consecutive messages of the same role (e.g. after deleting a single message or on a retry).
+		if n := len(out); n > 0 && out[n-1]["role"] == role {
+			out[n-1]["content"] = append(out[n-1]["content"].([]object), blocks...)
+			continue
 		}
 		out = append(out, object{"role": role, "content": blocks})
 	}

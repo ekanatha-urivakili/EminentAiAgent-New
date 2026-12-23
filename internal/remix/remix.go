@@ -123,8 +123,12 @@ func MakePlan(ctx context.Context, m Model, ctrl *admission.Controller, in Input
 			return plan, nil
 		}
 		last = err
+		prev := strings.TrimSpace(reply)
+		if prev == "" {
+			prev = "[empty reply]"
+		}
 		req.Messages = append(slices.Clone(msgs),
-			ollama.Message{Role: "assistant", Content: clip(reply, 1000)},
+			ollama.Message{Role: "assistant", Content: clip(prev, 1000)},
 			ollama.Message{Role: "user", Content: "That reply was rejected: " + clip(err.Error(), 200) + ". Send the complete plan again."})
 	}
 	return Plan{}, fmt.Errorf("%w (%w)", ErrNoPlan, last)

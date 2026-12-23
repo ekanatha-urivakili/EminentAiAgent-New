@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../shell/Icon';
-import { app, currentModel, labelOf, modelCan, setPrefs } from '../state/app';
+import { app, currentModel, groupModels, labelOf, modelCan, providerOf, setPrefs } from '../state/app';
 import { attach, chat, detach, send, stopReply } from '../state/chat';
 import { useStore } from '../state/store';
 
@@ -63,6 +63,8 @@ export function Composer({ onSend }: { onSend(): void }) {
     if (e.metaKey || e.ctrlKey || (enterSends && !touch)) { e.preventDefault(); submit(); }
   };
   const take = (e: ClipboardEvent | DragEvent, files?: FileList) => { if (files?.length) { e.preventDefault(); void attach([...files]); } };
+  const groups = groupModels(models);
+  const provider = useStore(app, () => providerOf(model));
   const thinks = modelCan(model, 'thinking');
 
   return (
@@ -83,8 +85,12 @@ export function Composer({ onSend }: { onSend(): void }) {
       <div className="composer-row">
         <input ref={picker} type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.json,.yaml,.yml,.xml,.log,text/*" onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ''; }} />
         <button className="icon-btn" type="button" aria-label="Attach pictures or documents" onClick={() => picker.current?.click()}><Icon name="plus" /></button>
-        {!!models?.models.length && <label className="model"><Icon name="cpu" size="sm" /><span>{labelOf(model)}</span>
-          <select aria-label="Model" value={model} onChange={(e) => setPrefs({ default_model: e.target.value })}>{models.models.map((name) => <option key={name} value={name}>{labelOf(name)}</option>)}</select></label>}
+        {!!models?.models.length && <label className="model"><Icon name="cpu" size="sm" /><span>{provider ? `${provider} · ${labelOf(model)}` : labelOf(model)}</span>
+          <select aria-label="Model" value={model} onChange={(e) => setPrefs({ default_model: e.target.value })}>
+            {groups.length > 1
+              ? groups.map((g) => <optgroup key={g.provider} label={g.provider}>{g.models.map((name) => <option key={name} value={name}>{labelOf(name)}</option>)}</optgroup>)
+              : models.models.map((name) => <option key={name} value={name}>{labelOf(name)}</option>)}
+          </select></label>}
         {thinks && <button className="model" type="button" aria-pressed={think} onClick={() => chat.set({ think: !think })}><Icon name="bulb" size="sm" />Think</button>}
         <span className="grow" />
         {busy ? <button className="send stop" type="button" aria-label="Stop" disabled={!replyId} onClick={stopReply}><Icon name="stop" /></button>

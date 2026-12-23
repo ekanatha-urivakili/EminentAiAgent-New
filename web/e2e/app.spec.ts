@@ -216,3 +216,25 @@ test('nothing is cut off on More and in the message box', async ({ page }) => {
   }
   await expect.poll(async () => (await box(page).inputValue()) === '' || (await cut('.composer textarea')).length === 0).toBe(true);
 });
+
+test('opens the Guide & FAQs, searches, and loads an example into chat and agents', async ({ page }) => {
+  await signUp(page);
+  await page.getByRole('link', { name: 'More' }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: /Guide & FAQs/ }).click();
+  await expect(page).toHaveURL('/app/guide');
+  await expect(page.getByRole('heading', { name: 'Guide & FAQs' })).toBeVisible();
+
+  await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('claude');
+  await expect(page.getByText(/OpenAI, Claude \(Anthropic\)/)).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('/code-review');
+  await page.getByRole('button', { name: 'Try in Chat' }).first().click();
+  await expect(box(page)).toHaveValue(/^\/code-review /);
+
+  await page.getByRole('link', { name: 'Agents' }).filter({ visible: true }).click();
+  await expect(page).toHaveURL('/app/agents');
+  await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible();
+  await expect(page.getByLabel('Agent role')).toBeVisible();
+  await expect(page.getByLabel('Agent model')).toBeVisible();
+  await page.getByRole('button', { name: 'Use example' }).click();
+  await expect(page.getByLabel('Goal')).not.toHaveValue('');
+});

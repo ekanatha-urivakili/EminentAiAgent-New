@@ -35,6 +35,26 @@ export interface Skill { id: string; name: string; hint: string; input: string }
 
 export interface SearchHit { id: string; conversation_id: string; content: string }
 
+export interface AgentDef {
+  id: string; name: string; description: string; tools: string[]; step_budget: number;
+}
+
+export interface AgentStep {
+  id: string; seq: number; tool: string; args: unknown; action_digest: string; decision: string; result?: string;
+}
+
+export interface PendingApproval {
+  step_id: string; tool: string; args: Record<string, unknown>; action_digest: string; reason: string;
+  taint_forced: boolean; expires_at: string;
+}
+
+export interface AgentRun {
+  id: string; agent: string; model: string; goal: string; created_at: string;
+  state: 'thinking' | 'awaiting_approval' | 'executing' | 'done' | 'halted';
+  tainted: boolean; final_answer?: string; halt_reason?: string;
+  pending_approval?: PendingApproval; steps: AgentStep[];
+}
+
 /** What did not fit into the context of the model. */
 export interface Fit {
   excerpts?: { name: string; pages?: number[] }[]; unread_files?: string[]; dropped_messages?: number;

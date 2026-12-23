@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
+import { Agents } from '../features/Agents';
 import { Auth } from '../features/Auth';
 import { ChatList } from '../features/ChatList';
 import { ChatView } from '../features/ChatView';
 import { classicViews, Classic } from '../features/Classic';
+import { Guide } from '../features/Guide';
 import { More } from '../features/More';
 import { applyUpdate } from '../pwa';
 import { app, routeOf, start } from '../state/app';
@@ -35,7 +37,8 @@ function Shell() {
         <UpdateBanner />
         {route.tab === 'chats' && !route.chat && <div className="only-narrow"><ChatList /></div>}
         {route.tab === 'chats' && <div className={'chat-slot' + (inChat ? '' : ' only-wide')}><ChatView id={route.chat === 'new' ? '' : route.chat ?? ''} /></div>}
-        {route.tab === 'more' && <More />}
+        {route.tab === 'agents' && <Agents />}
+        {route.tab === 'more' && (route.page === 'guide' ? <Guide /> : <More />)}
         {route.tab in classicViews && <Classic tab={route.tab as keyof typeof classicViews} />}
       </main>
       <TabBar />

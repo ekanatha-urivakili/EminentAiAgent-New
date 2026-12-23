@@ -15,6 +15,8 @@ const DEFAULT_PREFS: Prefs = {
 
 export interface Ask { title: string; text: string; ok: string; danger?: boolean; input?: string; run(value: string): Promise<void> | void }
 export interface Picture { src: string; alt: string }
+export interface AgentPreset { agent: string; goal: string }
+export interface ModelGroup { provider: string; models: string[] }
 
 interface AppState {
   phase: 'starting' | 'signed-out' | 'ready' | 'unreachable' | 'no-accounts';
@@ -23,12 +25,14 @@ interface AppState {
   convs: Conversation[] | null; unread: number;
   path: string; updateReady: boolean;
   toast: string; ask: Ask | null; picture: Picture | null; shareId: string;
+  agentPreset: AgentPreset | null;
 }
 
 export const app = createStore<AppState>({
   phase: 'starting', user: null, name: '', prefs: { ...DEFAULT_PREFS, ...readStored<Partial<Prefs>>('eai.prefs', {}) },
   models: null, skills: [], convs: null, unread: 0,
   path: location.pathname, updateReady: false, toast: '', ask: null, picture: null, shareId: '',
+  agentPreset: null,
 });
 
 // ---- Messages to the person ----
@@ -48,11 +52,12 @@ export const TABS = ['chats', 'create', 'agents', 'space', 'more'] as const;
 export type Tab = (typeof TABS)[number];
 export const tabRoot = (tab: Tab) => (tab === 'chats' ? '/app/' : `/app/${tab}`);
 
-export type Route = { tab: Tab; chat?: string }; // chat: an id, or 'new'
+export type Route = { tab: Tab; chat?: string; page?: 'guide' }; // chat: an id, or 'new'
 export function routeOf(path: string): Route {
   const [first = '', second = ''] = path.replace(/^\/app\/?/, '').split('/');
   if (first === 'new') return { tab: 'chats', chat: 'new' };
   if (first === 'c' && /^[0-9A-Za-z-]{1,64}$/.test(second)) return { tab: 'chats', chat: second };
+  if (first === 'guide') return { tab: 'more', page: 'guide' };
   return { tab: (TABS as readonly string[]).includes(first) ? first as Tab : 'chats' };
 }
 
@@ -113,6 +118,20 @@ const installed = (model: string) => app.get().models?.installed.find((m) => m.n
 /** The company that gets the messages. Empty for a model on this machine. */
 export const providerOf = (model: string) => installed(model)?.provider ?? '';
 export const labelOf = (model: string) => (providerOf(model) ? model.slice(model.indexOf('/') + 1) : model);
+export function groupModels(models: ModelList | null): ModelGroup[] {
+  const list = models?.models ?? [];
+  const providers = new Map((models?.installed ?? []).map((m) => [m.name, m.provider ?? '']));
+  const groups = new Map<string, string[]>();
+  for (const name of list) {
+    const provider = providers.get(name) || 'Local (Ollama)';
+    const bucket = groups.get(provider);
+    if (bucket) bucket.push(name);
+    else groups.set(provider, [name]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => Number(a !== 'Local (Ollama)') - Number(b !== 'Local (Ollama)') || a.localeCompare(b))
+    .map(([provider, names]) => ({ provider, models: names }));
+}
 export function modelCan(model: string, what: string): boolean {
   const caps = installed(model)?.capabilities;
   return !caps?.length || caps.includes(what);
@@ -203,7 +222,7 @@ export function leave(): void {
   clearTimeout(saveTimer);
   lastPath.clear();
   for (const fn of leaving) fn();
-  app.set({ phase: 'signed-out', user: null, name: '', convs: null, models: null, skills: [], unread: 0, ask: null, picture: null, shareId: '' });
+  app.set({ phase: 'signed-out', user: null, name: '', convs: null, models: null, skills: [], unread: 0, ask: null, picture: null, shareId: '', agentPreset: null });
 }
 whenSignedOut(leave);
 

@@ -12,6 +12,8 @@ import (
 
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
+	"github.com/eminentai/eminentai-local/internal/llm"
+	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/policy"
 )
 
@@ -226,7 +228,15 @@ func (r *Run) loop(ctx context.Context) {
 			return
 		}
 		if err != nil {
-			r.halt(fmt.Sprintf("model step failed: %v", err))
+			var apiErr *llm.Error
+			switch {
+			case errors.As(err, &apiErr):
+				r.halt(apiErr.UserMessage())
+			case errors.Is(err, ollama.ErrUnreachable):
+				r.halt(ollama.ErrUnreachable.Error())
+			default:
+				r.halt(fmt.Sprintf("model step failed: %v", err))
+			}
 			return
 		}
 

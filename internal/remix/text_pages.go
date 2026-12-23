@@ -65,8 +65,13 @@ func MakeTextPages(ctx context.Context, m Model, ctrl *admission.Controller, mod
 		if guardrails.DecodeStrictJSON([]byte(reply), &result) == nil && validTextPages(result.Pages, count) {
 			return result.Pages, nil
 		}
-		req.Messages = req.Messages[:2]
-		req.Messages = append(req.Messages, ollama.Message{Role: "user", Content: "The previous response was invalid. Send the full JSON with the exact number of pages, a nonempty title and 1 to 16 nonempty lines per page, within the character limits."})
+		prev := strings.TrimSpace(reply)
+		if prev == "" {
+			prev = "[empty reply]"
+		}
+		req.Messages = append(req.Messages[:2:2],
+			ollama.Message{Role: "assistant", Content: clip(prev, 1000)},
+			ollama.Message{Role: "user", Content: "The previous response was invalid. Send the full JSON with the exact number of pages, a nonempty title and 1 to 16 nonempty lines per page, within the character limits."})
 	}
 	return nil, ErrNoTextPages
 }
