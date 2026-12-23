@@ -6,6 +6,7 @@ import { ChatView } from '../features/ChatView';
 import { classicViews, Classic } from '../features/Classic';
 import { Guide } from '../features/Guide';
 import { More } from '../features/More';
+import { Space } from '../features/Space';
 import { applyUpdate } from '../pwa';
 import { app, routeOf, start } from '../state/app';
 import { chat } from '../state/chat';
@@ -38,6 +39,7 @@ function Shell() {
         {route.tab === 'chats' && !route.chat && <div className="only-narrow"><ChatList /></div>}
         {route.tab === 'chats' && <div className={'chat-slot' + (inChat ? '' : ' only-wide')}><ChatView id={route.chat === 'new' ? '' : route.chat ?? ''} /></div>}
         {route.tab === 'agents' && <Agents />}
+        {route.tab === 'space' && <Space />}
         {route.tab === 'more' && (route.page === 'guide' ? <Guide /> : <More />)}
         {route.tab in classicViews && <Classic tab={route.tab as keyof typeof classicViews} />}
       </main>

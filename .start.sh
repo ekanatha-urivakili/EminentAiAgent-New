@@ -267,11 +267,25 @@ if [[ -n "$TUNNEL_URL" ]]; then
   fi
 fi
 
+FOLDER_STATUS="off"
 if [[ "$ENABLE_PROFILES" -eq 1 ]]; then
+  # The folder may have been moved or renamed, for example when iCloud took over Documents.
+  if [[ ! -d "$WORKSPACE_ROOT" ]]; then
+    echo "  [WARN] The project folder does not exist any more: ${WORKSPACE_ROOT}" >&2
+    if [[ -t 0 ]]; then
+      echo "         Choose it again. Without it, agents cannot open your projects."
+      bash host/workspace.sh || true
+      WORKSPACE_ROOT="$(read_env_var WORKSPACE_ROOT "$ROOT_DIR")"
+    fi
+  fi
   if [[ -d "$WORKSPACE_ROOT" ]]; then
     COMPOSE_ARGS+=(--profile workspace)
+    FOLDER_STATUS="on"
   else
-    echo "  [WARN] WORKSPACE_ROOT='${WORKSPACE_ROOT}' does not exist; skipping workspace-runner profile." >&2
+    FOLDER_STATUS="missing"
+    notify "EminentAI Local" "Agents cannot open your projects. Run: bash host/workspace.sh"
+    # A runner of an earlier start would restart forever on a folder that is gone.
+    docker compose --profile workspace rm -sf workspace-runner >/dev/null 2>&1 || true
   fi
   COMPOSE_ARGS+=(--profile mcp)
 fi
@@ -314,6 +328,17 @@ fi
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   echo "  [OK] Mailpit UI:   http://127.0.0.1:${MAILPIT_UI_PORT}"
 fi
+
+case "$FOLDER_STATUS" in
+  on)
+    if [[ "$(docker compose --profile workspace ps --status running -q workspace-runner 2>/dev/null)" ]]; then
+      echo "  [OK] Projects:     ${WORKSPACE_ROOT} (allow folders in the app: Space, Project folders)"
+    else
+      echo "  [WARN] Projects:   the folder service did not start. See: docker compose --profile workspace logs workspace-runner"
+    fi ;;
+  missing) echo "  [WARN] Projects:   NO FOLDER, agents cannot run. Fix it with: bash host/workspace.sh" ;;
+  *) echo "  [--] Projects:     switched off (--no-profiles), agents cannot run" ;;
+esac
 
 case "$BRIDGE_STATUS" in
   online) echo "  [OK] Images/voice: host bridge online" ;;

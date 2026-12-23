@@ -29,7 +29,7 @@ export function Guide() {
     if (category !== 'all' && category !== 'faq') return [];
     return FAQ_ITEMS.filter((f) => {
       if (!needle) return true;
-      return `${f.q} ${f.a} ${f.tags.join(' ')}`.toLowerCase().includes(needle);
+      return [f.q, f.a, ...(f.steps ?? []), f.code ?? '', ...f.tags].join(' ').toLowerCase().includes(needle);
     });
   }, [category, needle]);
 
@@ -134,6 +134,13 @@ export function Guide() {
                   <Icon name="chevron" size="sm" />
                 </summary>
                 <p className="faq-body">{faq.a}</p>
+                {faq.steps && <ol className="faq-steps">{faq.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>}
+                {faq.code && (
+                  <div className="faq-code">
+                    <pre className="code-mini"><code>{faq.code}</code></pre>
+                    <button className="mini-btn" type="button" onClick={() => void copyExample(faq.code!)}><Icon name="copy" size="xs" />Copy</button>
+                  </div>
+                )}
               </details>
             ))}
           </div>
@@ -142,7 +149,7 @@ export function Guide() {
 
       {items.length === 0 && faqs.length === 0 && (
         <div className="card">
-          <p className="muted">No features or FAQs matched “{query}”. Try searching for <code>ollama</code>, <code>claude</code>, <code>openai</code>, <code>agent</code>, <code>buffer</code>, or <code>iphone</code>.</p>
+          <p className="muted">No features or FAQs matched “{query}”. Try searching for <code>ollama</code>, <code>claude</code>, <code>openai</code>, <code>agent</code>, <code>folder</code>, or <code>iphone</code>.</p>
         </div>
       )}
     </div>

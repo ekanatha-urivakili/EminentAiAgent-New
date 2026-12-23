@@ -19,6 +19,7 @@ const (
 	MaxWriteBytes  = 1 << 20 // 1 MiB cap per file write
 	MaxListEntries = 256
 
+	maxListFolders    = 1000
 	maxSearchMatches  = 100
 	maxSearchFiles    = 20000
 	maxSearchLineSize = 240
@@ -29,6 +30,9 @@ var (
 	ErrSensitivePath    = errors.New("access to sensitive credential path is hard-denied")
 	ErrTooLarge         = errors.New("content exceeds the workspace write limit")
 	ErrNotRegular       = errors.New("not a regular file")
+
+	errInCloud  = errors.New("this file is in iCloud and not on the Mac: in Finder, Control-click it and choose Keep Downloaded")
+	errNoAccess = errors.New("access denied: on the Mac, allow Docker in System Settings, Privacy & Security, Files and Folders")
 )
 
 // skipDirs are dependency and build directories that searches never descend into.
@@ -57,6 +61,46 @@ func NewSandbox(root string) (*Sandbox, error) {
 		return nil, fmt.Errorf("workspace root must be an existing directory: %w", err)
 	}
 	return &Sandbox{root: resolved, fsys: fsys}, nil
+}
+
+// Sub opens a folder of the workspace as a sandbox of its own, so that nothing outside that folder can be
+// reached through it: not with "..", an absolute path or a symlink. The caller closes it.
+func (s *Sandbox) Sub(dir string) (*Sandbox, error) {
+	rel, err := s.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
+	fsys, err := s.fsys.OpenRoot(rel)
+	if err != nil {
+		return nil, err
+	}
+	return &Sandbox{root: filepath.Join(s.root, rel), fsys: fsys}, nil
+}
+
+// ListFolders returns the clean path of dir and the folders in it, for a person who chooses one. Hidden
+// and sensitive folders are left out. The last result reports that there are more than the limit.
+func (s *Sandbox) ListFolders(dir string) (string, []string, bool, error) {
+	rel, err := s.resolve(dir)
+	if err != nil {
+		return "", nil, false, err
+	}
+	clean := filepath.ToSlash(rel)
+	entries, err := fs.ReadDir(s.fsys.FS(), clean)
+	if err != nil {
+		return "", nil, false, err
+	}
+	out := make([]string, 0)
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || strings.HasPrefix(name, ".") || name == "node_modules" || isSensitiveRelPath(name) {
+			continue
+		}
+		if len(out) == maxListFolders {
+			return clean, out, true, nil
+		}
+		out = append(out, name)
+	}
+	return clean, out, false, nil
 }
 
 // Close releases the workspace root handle.
@@ -106,6 +150,18 @@ func rootCause(err error) error {
 		return pe.Err
 	}
 	return err
+}
+
+// explain replaces two errors of the Mac's file system that say nothing about what to do.
+func explain(err error) error {
+	switch {
+	case errors.Is(err, syscall.EDEADLK): // how a file that iCloud has moved off the disk looks from Docker
+		return errInCloud
+	case errors.Is(err, fs.ErrPermission):
+		return errNoAccess
+	default:
+		return err
+	}
 }
 
 // openRegular opens a file without blocking on FIFOs and rejects anything but regular files.

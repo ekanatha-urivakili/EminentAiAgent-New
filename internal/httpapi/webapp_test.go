@@ -48,6 +48,7 @@ func TestWebApp_SamplesMatchTheGateway(t *testing.T) {
 	conv := made["conversation"].(obj)
 	branch := conv["active_branch_id"].(string)
 	_, file := c.do("POST", "/api/files", obj{"name": "notes.txt", "data": "aGVsbG8=", "temporary": false})
+	c.do("POST", "/api/files", obj{"name": "space.txt", "data": "aGVsbG8=", "kind": "space"})
 	started := c.turn(branch, obj{"content": "hello sample", "file_ids": []any{file["id"]}})
 	c.thread(branch)
 	// Again, so that the reply has two versions and a rating.
@@ -63,6 +64,7 @@ func TestWebApp_SamplesMatchTheGateway(t *testing.T) {
 		"me": get("/api/auth/me"), "conversations": get("/api/conversations"), "conversation": get("/api/conversations/" + conv["id"].(string)),
 		"thread": thread, "started": started, "file": file, "models": get("/api/models"), "skills": get("/api/skills"),
 		"agents": get("/api/agents"), "search": get("/api/search?q=sample"), "notifications": get("/api/notifications"),
+		"workspace": get("/api/workspace"), "spaceFiles": get("/api/files?kind=space"),
 		"share": get("/api/conversations/" + conv["id"].(string) + "/share"),
 	}
 	if os.Getenv("UPDATE_SAMPLES") != "" {

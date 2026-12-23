@@ -11,12 +11,14 @@ import (
 const maxRequestBytes = 6*MaxWriteBytes + 64<<10
 
 type rpcRequest struct {
+	Root    string `json:"root,omitempty"` // folder of the workspace that Path is relative to and cannot leave
 	Path    string `json:"path"`
 	Content string `json:"content,omitempty"`
 	Query   string `json:"query,omitempty"`
 }
 
 type rpcResponse struct {
+	Path      string   `json:"path,omitempty"`
 	Content   string   `json:"content,omitempty"`
 	Truncated bool     `json:"truncated,omitempty"`
 	Entries   []string `json:"entries,omitempty"`
@@ -26,7 +28,7 @@ type rpcResponse struct {
 // NewHandler exposes a sandbox over HTTP for the workspace-runner's Unix socket.
 func NewHandler(sb *Sandbox) http.Handler {
 	mux := http.NewServeMux()
-	handle := func(name string, op func(rpcRequest) (rpcResponse, error)) {
+	handle := func(name string, op func(*Sandbox, rpcRequest) (rpcResponse, error)) {
 		mux.HandleFunc("POST /v1/"+name, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			var req rpcRequest
@@ -35,31 +37,44 @@ func NewHandler(sb *Sandbox) http.Handler {
 				_ = json.NewEncoder(w).Encode(rpcResponse{Error: "invalid or oversized json"})
 				return
 			}
-			resp, err := op(req)
+			box, err := sb, error(nil)
+			if req.Root != "" {
+				if box, err = sb.Sub(req.Root); err == nil {
+					defer box.Close()
+				}
+			}
+			var resp rpcResponse
+			if err == nil {
+				resp, err = op(box, req)
+			}
 			if err != nil {
 				w.WriteHeader(statusFor(err))
-				resp = rpcResponse{Error: err.Error()}
+				resp = rpcResponse{Error: explain(err).Error()}
 			}
 			_ = json.NewEncoder(w).Encode(resp)
 		})
 	}
-	handle("read_file", func(r rpcRequest) (rpcResponse, error) {
+	handle("read_file", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
 		content, truncated, err := sb.ReadFile(r.Path)
 		return rpcResponse{Content: content, Truncated: truncated}, err
 	})
-	handle("list_directory", func(r rpcRequest) (rpcResponse, error) {
+	handle("list_directory", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
 		entries, err := sb.ListDirectory(r.Path)
 		return rpcResponse{Entries: entries}, err
 	})
-	handle("search_files", func(r rpcRequest) (rpcResponse, error) {
+	handle("list_folders", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
+		path, folders, truncated, err := sb.ListFolders(r.Path)
+		return rpcResponse{Path: path, Entries: folders, Truncated: truncated}, err
+	})
+	handle("search_files", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
 		entries, err := sb.SearchFiles(r.Path, r.Query)
 		return rpcResponse{Entries: entries}, err
 	})
-	handle("search_content", func(r rpcRequest) (rpcResponse, error) {
+	handle("search_content", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
 		entries, err := sb.SearchContent(r.Path, r.Query)
 		return rpcResponse{Entries: entries}, err
 	})
-	handle("write_file", func(r rpcRequest) (rpcResponse, error) {
+	handle("write_file", func(sb *Sandbox, r rpcRequest) (rpcResponse, error) {
 		return rpcResponse{}, sb.WriteFile(r.Path, []byte(r.Content))
 	})
 	return mux

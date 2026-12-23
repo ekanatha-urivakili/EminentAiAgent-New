@@ -1172,6 +1172,7 @@
           <div class="card">
             <form id="agentForm" class="toolbar">
               <select id="agentSelect" class="input-box" aria-label="Agent"></select>
+              <select id="agentFolderSelect" class="input-box" aria-label="Project folder" hidden></select>
               <select id="agentModelSelect" class="input-box" aria-label="Agent model"></select>
               <input id="goal" class="input-box" style="flex:1;min-width:220px" type="text" placeholder="What should the agent do?" aria-label="Goal" autocomplete="off" maxlength="4096" required />
               <button class="btn primary" id="runBtn" type="submit">Run</button>
@@ -1179,6 +1180,7 @@
             </form>
             <p class="muted" id="agentDesc" style="margin:10px 0 0;font-size:.88rem"></p>
             <p class="muted" id="agentModelNote" style="margin:6px 0 0;font-size:.82rem"></p>
+            <p class="muted" id="agentFolderNote" role="status" style="margin:6px 0 0;font-size:.82rem"></p>
           </div>
           <div class="panel warn" id="approval" hidden>
             <div id="approvalText"></div>
@@ -2478,7 +2480,10 @@
         if (q) params.set('q', q);
         if (proj) params.set('project_id', proj);
         state.spaceFiles = (await api('/api/files?' + params.toString())).files || [];
-      } catch (_) { state.spaceFiles = []; }
+      } catch (err) { // not an empty Space: the files are still there
+        $('spaceList').replaceChildren(h('div', { class: 'card muted', role: 'alert', text: 'Could not load your Space files: ' + err.message }));
+        return;
+      }
       renderSpaceList();
     }
     function renderSpaceList() {
@@ -4355,6 +4360,7 @@
       data_key_invalid: 'The data key is missing or invalid, so authenticator apps are off', generation_save_failed: 'A reply could not be saved', generation_checkpoint_failed: 'A reply could not be saved while it was being written',
       prompt_injection_signal_detected: 'A message or file contained text that tries to give the model orders',
       'auth.login': 'Signed in', 'auth.login_passkey': 'Signed in with a passkey', 'auth.login_mfa': 'Signed in with a second step', 'auth.register': 'Created the account',
+      'folder.allow': 'Allowed a project folder', 'folder.change': 'Changed what agents may do in a folder', 'folder.remove': 'Removed a project folder',
       'auth.password_change': 'Changed the password', 'auth.password_reset': 'Reset the password', 'auth.logout_others': 'Signed out other devices',
       'auth.totp_enable': 'Turned on the authenticator app', 'auth.totp_remove': 'Removed the authenticator app', 'auth.recovery_codes': 'Created new recovery codes',
       'auth.passkey_add': 'Added a passkey', 'auth.passkey_remove': 'Removed a passkey', 'conversations.delete_all': 'Deleted all chats',
@@ -4711,8 +4717,23 @@
         : m ? 'Local model (Ollama): workspace files stay on your own hardware.' : '';
     }
     $('agentModelSelect').addEventListener('change', updateAgentModelNote);
+    // Agents work only in folders that were allowed in the new app. Without accounts there is no list.
+    async function loadAgentFolders() {
+      const sel = $('agentFolderSelect'); const note = $('agentFolderNote');
+      if (state.mode !== 'remote') { show(sel, false); note.textContent = ''; return; }
+      try {
+        const ws = await api('/api/workspace'); const prev = sel.value;
+        sel.replaceChildren(...ws.folders.map((f) => h('option', { value: f.id, text: f.name + (f.access === 'write' ? '' : ' (read only)') })));
+        if (ws.folders.some((f) => f.id === prev)) sel.value = prev;
+        show(sel, ws.folders.length > 0);
+        note.replaceChildren(...(ws.status === 'off' ? ['Agents need project folders, which this server does not have.']
+          : ws.status === 'offline' ? ['Agents cannot reach your project folders: ' + ws.detail + '.']
+          : [ws.folders.length ? '' : 'No project folder is allowed yet. ', h('a', { href: '/app/space', text: ws.can_manage ? 'Manage project folders' : 'Project folders' })]));
+      } catch (err) { note.textContent = 'Could not load the project folders: ' + err.message; }
+    }
     function loadAgentsOnce() {
       populateAgentModels();
+      loadAgentFolders();
       if (state.agentsLoaded) return;
       state.agentsLoaded = true;
       api('/api/agents').then((data) => {
@@ -4762,10 +4783,10 @@
       e.preventDefault(); $('runBtn').disabled = true;
       try {
         const model = $('agentModelSelect').value || undefined;
-        const run = await api('/api/agent/runs', 'POST', { agent: $('agentSelect').value, goal: $('goal').value.trim(), model });
+        const run = await api('/api/agent/runs', 'POST', { agent: $('agentSelect').value, goal: $('goal').value.trim(), model, folder: $('agentFolderSelect').value || undefined });
         runId = run.id; pollRun(run.id);
       }
-      catch (err) { toast(err.message); $('runBtn').disabled = false; }
+      catch (err) { toast(err.code === 'read_only' ? err.message + '. Allow changes under Manage project folders.' : err.message); $('runBtn').disabled = false; loadAgentFolders(); }
     });
     $('cancelRunBtn').addEventListener('click', () => { if (runId) api(`/api/agent/runs/${runId}/cancel`, 'POST').catch((err) => toast(err.message)); });
     async function decide(approved) {

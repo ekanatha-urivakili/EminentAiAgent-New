@@ -3,8 +3,10 @@ import { ApiError, api, messageOf } from '../api/client';
 import type { AgentDef, AgentRun } from '../api/types';
 import { Markdown } from '../markdown/Markdown';
 import { Icon } from '../shell/Icon';
-import { app, currentModel, groupModels, labelOf, navigate, providerOf, toast } from '../state/app';
+import { app, ask, currentModel, groupModels, labelOf, navigate, providerOf, toast } from '../state/app';
 import { useStore } from '../state/store';
+import { refreshWorkspace, setAccess, workspace } from '../state/workspace';
+import { AddFolder, WorkspaceNotice } from './Folders';
 import { AGENT_EXAMPLES } from './guideData';
 
 const STATE_LABEL: Record<AgentRun['state'], string> = {
@@ -29,11 +31,14 @@ export function Agents() {
   const [goal, setGoal] = useState('');
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [active, setActive] = useState<AgentRun | null>(null);
-  const [disabled, setDisabled] = useState(false);
+  const info = useStore(workspace, (s) => s.info);
+  const [folderId, setFolderId] = useState('');
+  const [adding, setAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const pollRef = useRef<number>(0);
 
+  useEffect(() => { void refreshWorkspace(); }, []);
   useEffect(() => {
     let live = true;
     void api<{ agents: AgentDef[] }>('/api/agents')
@@ -52,10 +57,7 @@ export function Agents() {
         setRuns(list);
         if (list.length > 0) setActive((cur) => cur ?? list[0]!);
       })
-      .catch((err) => {
-        if (!live) return;
-        if (err instanceof ApiError && err.status === 503) setDisabled(true);
-      });
+      .catch(() => { /* the notice about the folder service says what is wrong */ });
 
     return () => { live = false; };
   }, []);
@@ -68,6 +70,7 @@ export function Agents() {
     if (!preset) return;
     setAgentId(preset.agent);
     setGoal(preset.goal);
+    if (preset.folder) setFolderId(preset.folder);
     app.set({ agentPreset: null });
   }, [preset]);
 
@@ -100,21 +103,36 @@ export function Agents() {
   const provider = providerOf(chosenModel);
   const example = AGENT_EXAMPLES[agentId] ?? '';
 
-  const startRun = async (e: React.FormEvent) => {
+  const folders = info?.folders ?? [];
+  const folder = folders.find((f) => f.id === folderId) ?? folders[0];
+  const writes = !!selected?.tools.includes('write_file');
+
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!goal.trim() || !selected || !folder) return;
+    if (!writes || folder.access === 'write') { void startRun(); return; }
+    ask({
+      title: `Allow changes in “${folder.name}”?`, ok: 'Allow and run',
+      text: `${selected.name} changes files, and this folder is read only for agents. If you allow it, you still see and approve every change before it is written.`,
+      run: async () => { await setAccess(folder, 'write'); await startRun(); },
+    });
+  };
+
+  const startRun = async () => {
     const trimmed = goal.trim();
-    if (!agentId || !trimmed || submitting || disabled) return;
+    if (!folder || submitting) return;
     setSubmitting(true);
     try {
       const started = await api<AgentRun>('/api/agent/runs', 'POST', {
         agent: agentId,
         goal: trimmed,
         model: chosenModel || undefined,
+        folder: folder.id,
       });
       setActive(started);
       setRuns((prev) => [started, ...prev.filter((r) => r.id !== started.id)]);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) setDisabled(true);
+      if (err instanceof ApiError && err.code) void refreshWorkspace(); // the folder service stopped, or a permission changed
       toast('Could not start agent: ' + messageOf(err));
     } finally {
       setSubmitting(false);
@@ -155,22 +173,15 @@ export function Agents() {
       <div className="page-head-row">
         <div>
           <h1>Agents</h1>
-          <p className="muted">Run 12 specialized workspace agents with Ollama, OpenAI, or Claude. Writes and web fetches always ask for your approval.</p>
+          <p className="muted">Agents work in one project folder that you allow, with Ollama, OpenAI, or Claude. Writes and web fetches always ask for your approval.</p>
         </div>
         <button className="btn sm" type="button" onClick={() => navigate('/app/guide')}><Icon name="book" size="sm" />Guide</button>
       </div>
 
-      {disabled && (
-        <div className="callout warn" role="status">
-          <Icon name="shield" />
-          <div>
-            <b>Workspace runner is not active on this gateway</b>
-            <p className="small muted">Agents need the sandboxed <code>workspace-runner</code> service (started automatically by <code>./.start.sh</code> on your Mac). On hosted servers without a workspace, use Chat slash commands like <code>/code-review</code> or run <code>go run ./cmd/agent</code> locally.</p>
-          </div>
-        </div>
-      )}
+      <WorkspaceNotice />
+      {adding && <AddFolder onClose={() => setAdding(false)} onAdded={(f) => setFolderId(f.id)} />}
 
-      <form className="card stack" onSubmit={startRun}>
+      <form className="card stack" onSubmit={submit}>
         <div className="agent-grid">
           <label className="field">
             <span>Agent role</span>
@@ -178,6 +189,16 @@ export function Agents() {
               {catalog.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.id})</option>)}
             </select>
           </label>
+          <div className="field">
+            <label htmlFor="agent-folder">Project folder</label>
+            <div className="row">
+              <select id="agent-folder" className="input" value={folder?.id ?? ''} onChange={(e) => setFolderId(e.target.value)} disabled={!folders.length}>
+                {!folders.length && <option value="">{info ? 'No folder allowed yet' : 'Loading…'}</option>}
+                {folders.map((f) => <option key={f.id} value={f.id}>{f.name}{f.access === 'write' ? '' : ' (read only)'}</option>)}
+              </select>
+              {info?.can_manage && info.status === 'ready' && <button className="btn" type="button" onClick={() => setAdding(true)}><Icon name="plus" size="sm" />Add</button>}
+            </div>
+          </div>
           <label className="field">
             <span>Model (Ollama or Cloud API)</span>
             <select className="input" aria-label="Agent model" value={chosenModel} onChange={(e) => setModel(e.target.value)} disabled={!models?.models.length}>
@@ -214,7 +235,7 @@ export function Agents() {
             {example && <button className="btn sm" type="button" onClick={() => setGoal(example)}>Use example</button>}
             {activeRunning
               ? <button className="btn sm danger" type="button" onClick={() => void stopRun()}><Icon name="stop" size="sm" />Stop</button>
-              : <button className="btn sm primary" type="submit" disabled={disabled || submitting || !goal.trim() || !agentId}>Run agent</button>}
+              : <button className="btn sm primary" type="submit" disabled={submitting || !goal.trim() || !agentId || !folder || info?.status !== 'ready'}>Run agent</button>}
           </div>
         </div>
       </form>
@@ -225,6 +246,7 @@ export function Agents() {
             <div className="chips">
               <span className={'pill ' + active.state}>{STATE_LABEL[active.state]}</span>
               <span className="chip">{active.agent}</span>
+              {active.folder && <span className="chip">{active.folder}</span>}
               <span className="chip mono">{labelOf(active.model)}{providerOf(active.model) ? ` · ${providerOf(active.model)}` : ' · Local'}</span>
               {active.tainted && <span className="pill warn">Tainted: external data read</span>}
             </div>
@@ -239,7 +261,7 @@ export function Agents() {
               <div className="stack-sm">
                 <b>Approval required: <code>{active.pending_approval.tool}</code></b>
                 <p className="small">{active.pending_approval.reason}{active.pending_approval.taint_forced ? ' (enforced because untrusted external data was read)' : ''}</p>
-                <pre className="code-mini"><code>{JSON.stringify(active.pending_approval.args, null, 2)}</code></pre>
+                <ApprovalArgs args={active.pending_approval.args} />
                 <div className="row">
                   <button className="btn sm primary" type="button" disabled={deciding} onClick={() => void decide(true)}>Approve</button>
                   <button className="btn sm danger" type="button" disabled={deciding} onClick={() => void decide(false)}>Reject</button>
@@ -302,6 +324,13 @@ export function Agents() {
       )}
     </div>
   );
+}
+
+/** Shows the exact action. Text keeps its lines, because nobody can review a file as one line of JSON. */
+function ApprovalArgs({ args }: { args: Record<string, unknown> }) {
+  return <>{Object.entries(args).map(([name, value]) => (
+    <div key={name} className="stack-sm"><span className="small muted">{name}</span><pre className="code-mini tall"><code>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</code></pre></div>
+  ))}</>;
 }
 
 function formatArgs(args: unknown): string {

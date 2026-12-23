@@ -21,6 +21,20 @@ describe('Guide & FAQs coverage', () => {
       expect(faqText, `missing FAQ topic ${topic}`).toContain(topic);
     }
   });
+
+  it('explains the tunnel for an iPhone, with Access before the address goes live, and project folders', () => {
+    expect(new Set(FAQ_ITEMS.map((f) => f.id)).size).toBe(FAQ_ITEMS.length);
+    const faq = (id: string) => FAQ_ITEMS.find((f) => f.id === id)!;
+    const steps = faq('tunnel-setup').steps!;
+    const at = (text: string) => steps.findIndex((step) => step.includes(text));
+    expect(at('Access controls')).toBe(0);
+    expect(at('Published application')).toBeGreaterThan(at('Access controls'));
+    expect(at('Add to Home Screen')).toBeGreaterThan(at('Published application'));
+    expect(steps.join(' ')).toContain('http://gateway:8080');
+    expect(faq('tunnel-setup').code).toContain('bash host/tunnel.sh https://');
+    expect(faq('agents-folder').code).toContain('bash host/workspace.sh');
+    for (const id of ['tunnel-domain', 'tunnel-safety', 'tunnel-errors', 'tunnel-off', 'folder-macos-permission', 'folder-safety']) expect(faq(id), id).toBeTruthy();
+  });
 });
 
 describe('Model provider grouping and routing', () => {

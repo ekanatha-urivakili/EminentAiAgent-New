@@ -33,6 +33,7 @@ type View struct {
 	agent.RunSnapshot
 	Agent     string    `json:"agent"`
 	Model     string    `json:"model"`
+	Folder    string    `json:"folder,omitempty"` // the project folder it works in
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -40,13 +41,13 @@ type View struct {
 type StepObserver func(ownerID, agentID string, step agent.StepRecord, tainted bool)
 
 type entry struct {
-	owner, agent, model string
-	created             time.Time
-	run                 *agent.Run
+	owner, agent, model, folder string
+	created                     time.Time
+	run                         *agent.Run
 }
 
 func (e *entry) view() View {
-	return View{RunSnapshot: e.run.Snapshot(), Agent: e.agent, Model: e.model, CreatedAt: e.created}
+	return View{RunSnapshot: e.run.Snapshot(), Agent: e.agent, Model: e.model, Folder: e.folder, CreatedAt: e.created}
 }
 
 func (e *entry) active() bool {
@@ -81,8 +82,13 @@ func NewManager(model Model, defaultModel string, ctrl *admission.Controller, ws
 	}
 }
 
-// Start launches a run of the given agent.
+// Start launches a run of the given agent on the whole workspace.
 func (m *Manager) Start(ownerID, agentID, goal, model string) (View, error) {
+	return m.StartIn(ownerID, agentID, goal, model, "", m.workspace)
+}
+
+// StartIn launches a run that reaches files only through ws. folder names it for the person.
+func (m *Manager) StartIn(ownerID, agentID, goal, model, folder string, ws Workspace) (View, error) {
 	def, ok := Lookup(agentID)
 	if !ok {
 		return View{}, ErrUnknownAgent
@@ -122,8 +128,8 @@ func (m *Manager) Start(ownerID, agentID, goal, model string) (View, error) {
 			m.onStep(ownerID, agentID, st, tainted)
 		}))
 	}
-	run := agent.StartRun(goal, def.StepBudget, m.ctrl, newModelStep(m.model, model, def, m.workspace), newToolExec(def, m.workspace, m.fetch), nil, opts...)
-	e := &entry{owner: ownerID, agent: agentID, model: model, created: time.Now(), run: run}
+	run := agent.StartRun(goal, def.StepBudget, m.ctrl, newModelStep(m.model, model, def, ws), newToolExec(def, ws, m.fetch), nil, opts...)
+	e := &entry{owner: ownerID, agent: agentID, model: model, folder: folder, created: time.Now(), run: run}
 	id := run.Snapshot().ID
 	m.runs[id] = e
 	go func() {

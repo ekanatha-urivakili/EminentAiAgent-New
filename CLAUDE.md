@@ -63,6 +63,8 @@ docker rm -f eai-test-pg && docker network rm eai-test
   certificate authority or the tunnel token in a log, an argument or another container, and run neither script for the user.
 - Parse uploaded binary formats only in `doc-runner`, which has no network, secrets or mounts. Not in the gateway, and not
   in `workspace-runner`, which can write to the user's project.
+- Agents reach only folders that the admin allowed (`workspace_folders`), below `WORKSPACE_ROOT`. Check the permission on every tool
+  call (`grantedFolder` in `internal/httpapi`), not only when a run starts.
 - Agent tool limits are enforced in Go (`internal/agents/toolbox.go`, `internal/policy`), never only in a prompt.
 - Every query for user data filters by `user_id`. Another user's row is a 404, not a 403.
 - Never log prompts, replies, file contents or secrets, including inside wrapped errors.

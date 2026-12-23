@@ -288,6 +288,12 @@ export async function attach(files: File[]): Promise<void> {
     } catch (err) { toast(`${file.name}: ${messageOf(err)}`); detach(key); }
   }
 }
+/** Starts a new chat with a document that is already in Space. */
+export async function askAbout(file: FileRef): Promise<void> {
+  await openChat(''); // first, because opening another chat clears the attachments
+  chat.set((s) => ({ attachments: [...s.attachments.filter((a) => a.ref !== file.id), { key: newKey(), kind: 'file', name: file.name, src: '', ref: file.id, ready: true }] }));
+  navigate('/app/new');
+}
 export const detach = (key: string) => chat.set((s) => ({ attachments: s.attachments.filter((a) => a.key !== key) }));
 
 document.addEventListener('visibilitychange', () => {

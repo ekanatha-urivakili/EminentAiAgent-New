@@ -42,14 +42,19 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Agent string `json:"agent"`
-		Goal  string `json:"goal"`
-		Model string `json:"model,omitempty"`
+		Agent  string `json:"agent"`
+		Goal   string `json:"goal"`
+		Model  string `json:"model,omitempty"`
+		Folder string `json:"folder,omitempty"` // id of an allowed project folder; without accounts there are none
 	}
 	if !decodeBody(w, r, 16<<10, &req) {
 		return
 	}
-	view, err := s.agents.Start(owner, req.Agent, req.Goal, req.Model)
+	name, files, ok := s.runFolder(w, r, owner, req.Agent, req.Folder)
+	if !ok {
+		return
+	}
+	view, err := s.agents.StartIn(owner, req.Agent, req.Goal, req.Model, name, files)
 	switch {
 	case errors.Is(err, agents.ErrTooManyRuns):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})

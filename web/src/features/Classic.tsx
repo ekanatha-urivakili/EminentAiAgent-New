@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../shell/Icon';
 interface Entry { label: string; hint: string; icon: IconName; view?: string; prompt?: string; href?: string }
 
 // What this app does not have yet. The classic page opens at the right place and leads back.
-export const classicViews: Record<'create' | 'space', { title: string; text: string; entries: Entry[] }> = {
+export const classicViews: Record<'create', { title: string; text: string; entries: Entry[] }> = {
   create: {
     title: 'Create', text: 'Pictures, GIFs and videos, made on your Mac.',
     entries: [
@@ -17,7 +17,6 @@ export const classicViews: Record<'create' | 'space', { title: string; text: str
       { label: 'Carousel Studio', hint: 'Slides for Instagram', icon: 'copy', href: '/carousel' },
     ],
   },
-  space: { title: 'Space', text: 'Documents that you use in more than one chat.', entries: [{ label: 'Open Space', hint: 'Upload, find and delete files', icon: 'folder', view: 'space' }] },
 };
 
 const hrefOf = (e: Entry) => e.href ?? `/?${new URLSearchParams({ from: 'app', ...(e.view ? { view: e.view } : {}), ...(e.prompt ? { prompt: e.prompt } : {}) })}`;
