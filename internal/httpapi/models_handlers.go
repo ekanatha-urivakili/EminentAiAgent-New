@@ -43,6 +43,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 
 		"image_models": imageModels,
 		"photo_edit":   routing.PhotoEdit, // which plain messages the page sends to the photo editor
+		"style_match":  routing.StyleReference,
 		"video":        s.canVideo(r.Context()),
 		"voice":        s.voice != nil && s.voiceReady(r.Context()),
 	})

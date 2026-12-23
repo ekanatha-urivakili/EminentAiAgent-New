@@ -55,6 +55,8 @@ docker rm -f eai-test-pg && docker network rm eai-test
 
 ## Trust boundaries
 
+- Buffer (`internal/buffer`) posts only what the user confirms in the page. Never give a model or an agent a way to reach it.
+  Keep its addresses fixed in code. Test with `internal/buffer/buffertest`, never with a real account.
 - Text from files, the web or tools reaches a prompt only through `guardrails.WrapUntrusted*`.
 - Model output is untrusted too: decode it with `guardrails.DecodeStrictJSON`, and never build a shell command from it.
 - Parse uploaded binary formats only in `doc-runner`, which has no network, secrets or mounts. Not in the gateway, and not

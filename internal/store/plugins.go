@@ -24,7 +24,11 @@ type Plugin struct {
 	Config        json.RawMessage `json:"config"`
 	Enabled       bool            `json:"enabled"`
 	PolicyProfile string          `json:"policy_profile"`
+	Connected     bool            `json:"connected"` // the user has signed in to the service
 }
+
+const pluginColumns = `id, user_id, name, transport, config_json, enabled, policy_profile,
+	EXISTS (SELECT 1 FROM connector_secrets s WHERE s.connector_id = connectors.id)`
 
 // ListPlugins returns all plugins for userID, seeding default catalog entries on first access so
 // every plugin's state is persisted in PostgreSQL rather than hardcoded in the browser.
@@ -44,7 +48,7 @@ func (d *DB) ListPlugins(ctx context.Context, userID uuid.UUID) ([]Plugin, error
 
 func (d *DB) queryPlugins(ctx context.Context, userID uuid.UUID) ([]Plugin, error) {
 	rows, err := d.Pool.Query(ctx, `
-		SELECT id, user_id, name, transport, config_json, enabled, policy_profile
+		SELECT `+pluginColumns+`
 		  FROM connectors
 		 WHERE user_id = $1
 		 ORDER BY enabled DESC, lower(name) ASC
@@ -58,7 +62,7 @@ func (d *DB) queryPlugins(ctx context.Context, userID uuid.UUID) ([]Plugin, erro
 	for rows.Next() {
 		var p Plugin
 		var raw []byte
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile); err != nil {
+		if err := rows.Scan(&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile, &p.Connected); err != nil {
 			return nil, fmt.Errorf("scan plugin: %w", err)
 		}
 		p.Config = append(json.RawMessage(nil), raw...)
@@ -104,9 +108,9 @@ func (d *DB) CreatePlugin(ctx context.Context, userID uuid.UUID, name, transport
 	err := d.Pool.QueryRow(ctx, `
 		INSERT INTO connectors (id, user_id, name, transport, config_json, enabled, policy_profile)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
-		RETURNING id, user_id, name, transport, config_json, enabled, policy_profile
+		RETURNING `+pluginColumns+`
 	`, id, userID, name, transport, string(config), enabled, policyProfile).Scan(
-		&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile,
+		&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile, &p.Connected,
 	)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -143,9 +147,9 @@ func (d *DB) UpdatePlugin(ctx context.Context, userID, pluginID uuid.UUID, patch
 		       policy_profile = COALESCE($5, policy_profile),
 		       config_json    = COALESCE($6::jsonb, config_json)
 		 WHERE id = $1 AND user_id = $2
-		RETURNING id, user_id, name, transport, config_json, enabled, policy_profile
+		RETURNING `+pluginColumns+`
 	`, pluginID, userID, patch.Name, patch.Enabled, patch.PolicyProfile, cfgStr).Scan(
-		&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile,
+		&p.ID, &p.UserID, &p.Name, &p.Transport, &raw, &p.Enabled, &p.PolicyProfile, &p.Connected,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Plugin{}, ErrNotFound

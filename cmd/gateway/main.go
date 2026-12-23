@@ -16,6 +16,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/agent"
 	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/applog"
+	"github.com/eminentai/eminentai-local/internal/buffer"
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
 	"github.com/eminentai/eminentai-local/internal/crypto"
@@ -114,6 +115,9 @@ func main() {
 			os.Exit(1)
 		}
 		handler.WithVault(vault)
+		if db != nil {
+			handler.WithBuffer(buffer.New())
+		}
 	}
 
 	if cfg.DocsSocket != "" {

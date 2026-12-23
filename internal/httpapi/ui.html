@@ -359,6 +359,10 @@
     .viewer-stage { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; }
     .viewer-stage img { margin: auto; flex: none; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
     .viewer-stage.zoomed img { cursor: grab; }
+    .post-pics { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }
+    .post-pics img { height: 120px; border-radius: 10px; flex: none; }
+    .post-check { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: .9rem; cursor: pointer; }
+    .post-mode { border-top: 1px solid var(--line-soft); margin-top: 8px; padding-top: 8px; }
     .md .video { display: block; margin: 6px 0; }
     .md video { display: block; width: min(100%, 270px); aspect-ratio: 480 / 832; border-radius: 14px; border: 1px solid var(--line); background: #000; }
     .md strong { font-weight: 650; }
@@ -1603,6 +1607,7 @@
       <button class="icon-btn" type="button" id="viewerSave" aria-label="Save image" title="Save image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-download"/></svg></button>
       <button class="icon-btn" type="button" id="viewerCopy" aria-label="Copy image" title="Copy image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-copy"/></svg></button>
       <button class="icon-btn" type="button" id="viewerShare" aria-label="Share image" title="Share image"><svg class="ic sm" viewBox="0 0 24 24"><use href="#i-share"/></svg></button>
+      <button class="btn sm" type="button" id="viewerPost" title="Post with Buffer" hidden>Post</button>
       <button class="icon-btn" type="button" data-close aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
     </div>
     <div class="viewer-stage" id="viewerStage"><img id="viewerImg" alt="" /></div>
@@ -1742,6 +1747,28 @@
     </div>
   </dialog>
 
+  <dialog id="postDlg" aria-labelledby="postTitle">
+    <form id="postForm">
+      <div class="dlg-head"><h2 id="postTitle">Post with Buffer</h2><button class="icon-btn" type="button" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+      <div class="dlg-body">
+        <div class="post-pics" id="postPics"></div>
+        <div class="field-plain"><label for="postChannel">Channel</label><select id="postChannel" required></select></div>
+        <div class="field-plain"><label for="postText">Text</label><textarea id="postText" maxlength="5000" placeholder="Write the caption"></textarea></div>
+        <label class="post-check" id="postAllRow"><input type="checkbox" id="postAll" /><span id="postAllLabel"></span></label>
+        <label class="post-check"><input type="checkbox" id="postAI" checked /><span>Label as made with AI, where the network supports it</span></label>
+        <div class="post-mode" role="radiogroup" aria-label="What to do with it">
+          <label class="post-check"><input type="radio" name="postMode" id="postDraft" checked /><span>Save as a draft, to check in Buffer</span></label>
+          <label class="post-check"><input type="radio" name="postMode" id="postQueue" /><span>Add to the queue, so Buffer publishes it at the next free time</span></label>
+        </div>
+        <p class="form-msg" id="postMsg" role="status"></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="submit" id="postSend">Save draft in Buffer</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="confirmDlg" aria-labelledby="confirmTitle">
     <div class="dlg-head"><h2 id="confirmTitle">Confirm</h2></div>
     <div class="dlg-body"><p class="muted" id="confirmText" style="margin:0"></p></div>
@@ -1851,7 +1878,7 @@
     }
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
     const titleFrom = (text) => {
-      const t = text.replace(/\/(generate-image|remix-images)/i, '').replace(/\s+/g, ' ').trim();
+      const t = text.replace(/\/(generate-images?|generate-gifs?|style-images|remix-images)/i, '').replace(/\s+/g, ' ').trim();
       return t ? (t.length > 60 ? t.slice(0, 57) + '…' : t) : 'Image chat';
     };
     const DEFAULT_TITLE = 'New chat';
@@ -1880,7 +1907,7 @@
       instructions: { enabled: false, about: '', style: '' },
       notifPrefs: { ...DEFAULT_NOTIF_PREFS },
       voicePrefs: { ...DEFAULT_VOICE_PREFS },
-      models: [], defaultModel: '', caps: new Map(), images: false, video: false, imageModels: [], photoEdit: null, voice: false, skills: [], imageJob: null, spoken: false,
+      models: [], defaultModel: '', caps: new Map(), images: false, video: false, imageModels: [], photoEdit: null, styleMatch: null, voice: false, skills: [], imageJob: null, spoken: false,
       convs: [], archivedConvs: [],
       projects: [], activeProjectId: null,
       plugins: [],
@@ -2134,7 +2161,7 @@
         state.defaultModel = d.default || '';
         state.caps = new Map((d.installed || []).map((m) => [m.name, m.capabilities || []]));
         state.providers = new Map((d.installed || []).map((m) => [m.name, m.provider || '']));
-        state.images = !!d.images; state.imageModels = d.image_models || []; state.photoEdit = d.photo_edit ? { match: new RegExp(d.photo_edit.match, 'i'), except: new RegExp(d.photo_edit.except, 'i') } : null; state.voice = !!d.voice; state.video = !!d.video;
+        state.images = !!d.images; state.imageModels = d.image_models || []; state.photoEdit = d.photo_edit ? { match: new RegExp(d.photo_edit.match, 'i'), except: new RegExp(d.photo_edit.except, 'i') } : null; state.styleMatch = d.style_match ? new RegExp(d.style_match, 'i') : null; state.voice = !!d.voice; state.video = !!d.video;
       } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.providers = new Map(); state.images = false; state.imageModels = []; state.voice = false; }
       renderModelControls();
     }
@@ -2291,6 +2318,69 @@
     function pluginDesc(p) {
       return (p.config && p.config.description) || `${p.transport} connector`;
     }
+    const isBuffer = (p) => p.config?.slug === 'buffer';
+    // ---------- Buffer ----------
+    // Buffer sends the browser back with a code. It is taken out of the address at once, and used after sign-in.
+    let bufferReturn = null;
+    if (location.pathname === '/connect/buffer') {
+      const q = new URLSearchParams(location.search);
+      bufferReturn = { code: q.get('code') || '', state: q.get('state') || '' };
+      history.replaceState(null, '', '/');
+    }
+    async function finishBuffer() {
+      const answer = bufferReturn; bufferReturn = null;
+      if (!answer) return;
+      setView('plugins');
+      if (!answer.code) { toast('Buffer was not connected.'); return; }
+      try { await api('/api/buffer/complete', 'POST', answer); toast('Buffer is connected. Open a picture in a chat to post it.'); }
+      catch (err) { toast('Buffer was not connected: ' + err.message); }
+      await refreshPlugins();
+    }
+    async function connectBuffer(e) {
+      const btn = e.currentTarget; btn.disabled = true;
+      try { location.assign((await api('/api/buffer/connect', 'POST')).url); }
+      catch (err) { btn.disabled = false; toast(err.message); }
+    }
+    function disconnectBuffer() {
+      openConfirm('Disconnect Buffer?', 'This app forgets its access. Posts and drafts in Buffer stay. To remove the app there too, open Buffer’s settings.', async () => {
+        await api('/api/buffer', 'DELETE'); await refreshPlugins(); toast('Buffer is disconnected');
+      }, 'Disconnect');
+    }
+    const UPLOAD_RE = /^\/api\/uploads\/([0-9a-f-]{36})$/;
+    const canPost = () => state.plugins.some((p) => isBuffer(p) && p.connected && p.enabled && p.policy_profile === 'ask');
+    // Shows what will be sent, and sends it only when the user presses the button.
+    async function openPost(shown, all) {
+      const dlg = $('postDlg'), send = $('postSend');
+      setFormMsg('postMsg', ''); send.disabled = true;
+      $('postText').value = ''; $('postAI').checked = true; $('postDraft').checked = true; $('postAll').checked = false;
+      show($('postAllRow'), all.length > 1); $('postAllLabel').textContent = `Add all ${all.length} pictures of this message`;
+      const chosen = () => ($('postAll').checked ? all : [shown]);
+      const preview = () => $('postPics').replaceChildren(...chosen().map((p) => h('img', { src: p.src, alt: p.alt })));
+      $('postAll').onchange = preview; preview();
+      const label = () => { send.textContent = $('postDraft').checked ? 'Save draft in Buffer' : 'Add to queue'; };
+      $('postDraft').onchange = $('postQueue').onchange = label; label();
+      $('postChannel').replaceChildren(h('option', { value: '', text: 'Loading your channels…' }));
+      $('postForm').onsubmit = async (e) => {
+        e.preventDefault();
+        send.disabled = true; setFormMsg('postMsg', 'Sending to Buffer…');
+        const draft = $('postDraft').checked;
+        try {
+          await api('/api/buffer/posts', 'POST', {
+            channel_id: $('postChannel').value, text: $('postText').value, mode: draft ? 'draft' : 'queue', ai_made: $('postAI').checked,
+            pictures: chosen().map((p) => ({ id: p.id, alt: p.alt })),
+          });
+          dlg.close(); toast(draft ? 'The draft is in Buffer' : 'The post is in your Buffer queue');
+        } catch (err) { setFormMsg('postMsg', err.message, true); send.disabled = false; if (err.status === 409) refreshPlugins(); }
+      };
+      dlg.showModal();
+      try {
+        const { channels } = await api('/api/buffer/channels');
+        $('postChannel').replaceChildren(...channels.map((c) => h('option', { value: c.id, text: `${c.name} (${c.service})${c.usable ? '' : ', not available'}`, disabled: !c.usable })));
+        const first = channels.find((c) => c.usable);
+        if (first) { $('postChannel').value = first.id; send.disabled = false; }
+        else { $('postChannel').replaceChildren(h('option', { value: '', text: 'No channel can be used' })); setFormMsg('postMsg', 'Connect a channel in Buffer first.', true); }
+      } catch (err) { $('postChannel').replaceChildren(h('option', { value: '', text: 'Not available' })); setFormMsg('postMsg', err.message, true); if (err.status === 409) refreshPlugins(); }
+    }
     function renderPlugins(container, filter) {
       if (!container) return;
       const q = (filter || '').trim().toLowerCase();
@@ -2311,9 +2401,9 @@
           on: { click: () => deletePlugin(p) } }, icon('trash', 'ic sm'));
         return h('div', { class: 'item-row' },
           h('div', { class: 'item-main' },
-            h('div', { class: 'item-title' }, h('span', { text: p.name }), h('span', { class: 'tag', text: p.transport }), p.enabled ? h('span', { class: 'tag accent', text: 'Active' }) : null),
+            h('div', { class: 'item-title' }, h('span', { text: p.name }), h('span', { class: 'tag', text: p.transport }), isBuffer(p) ? (p.connected ? h('span', { class: 'tag accent', text: 'Connected' }) : null) : p.enabled ? h('span', { class: 'tag accent', text: 'Active' }) : null),
             h('div', { class: 'item-sub', text: pluginDesc(p) })),
-          h('div', { class: 'item-acts' }, policy, toggle, del));
+          h('div', { class: 'item-acts' }, isBuffer(p) && state.mode === 'remote' ? h('button', { class: 'btn sm' + (p.connected ? '' : ' primary'), type: 'button', text: p.connected ? 'Disconnect' : 'Connect', on: { click: p.connected ? disconnectBuffer : connectBuffer } }) : null, policy, toggle, del));
       }));
     }
     async function patchPlugin(p, patch) {
@@ -3112,12 +3202,14 @@
       ];
       if (state.images) {
         items.push({ label: 'Create image', hint: 'Generate a picture locally', icon: 'image', run: () => { promptEl.value = '/generate-image '; promptEl.focus(); autosize(); updateSendEnabled(); } });
+        items.push({ label: 'Match a style', hint: 'New pictures in the look of your examples', icon: 'image', run: () => { promptEl.value = '/style-images ' + promptEl.value; promptEl.focus(); autosize(); updateSendEnabled(); showInputHint(); } });
+        if (state.video) items.push({ label: 'Create GIFs', hint: 'Short loops, about a minute each', icon: 'image', run: () => { promptEl.value = '/generate-gifs ' + promptEl.value; promptEl.focus(); autosize(); updateSendEnabled(); showInputHint(); } });
         items.push({ label: 'Remix images', hint: 'New set from pictures, in another theme', icon: 'image', run: () => { promptEl.value = '/remix-images ' + promptEl.value; promptEl.focus(); autosize(); updateSendEnabled(); showInputHint(); } });
       }
       if (modelCan(currentModel(), 'thinking')) {
         items.push({ label: 'Deep think', hint: 'Slower, reasons step-by-step', icon: 'bulb', check: state.think, run: () => { state.think = !state.think; renderModelControls(); } });
       }
-      const activePlugins = state.plugins.filter((p) => p.enabled);
+      const activePlugins = state.plugins.filter((p) => p.enabled && !isBuffer(p)); // no model can use Buffer
       activePlugins.forEach((p, idx) => {
         items.push({
           label: p.name,
@@ -3276,7 +3368,9 @@
       const uploading = state.pending.some((p) => p.status === 'uploading');
       $('sendBtn').disabled = state.busy || uploading || (!hasText && !ready);
     }
-    const IMAGE_CMD = /^\/generate-image(?:\s+|$)/i;
+    const IMAGE_CMD = /^\/generate-images?(?:\s+|$)/i;
+    const STYLE_CMD = /^\/style-images(?:\s+|$)/i;
+    const GIF_CMD = /^\/generate-gifs?(?:\s+|$)/i;
     const VIDEO_CMD = /^\/generate-video(?:\s+|$)/i;
     const REMIX_CMD = /^\/remix-images(?:\s+|$)/i;
     let slash = { items: [], at: 0 };
@@ -3284,7 +3378,9 @@
       const image = { id: 'generate-image', hint: state.images ? 'Create a picture, or change an attached photo' : 'Not set up yet: run host/engines.sh', icon: 'image' };
       const video = { id: 'generate-video', hint: state.video ? 'Make a 5 second portrait clip' : 'Not set up yet: run host/engines.sh video', icon: 'image' };
       const remix = { id: 'remix-images', hint: state.images ? 'New set from pictures or a link, in another theme' : image.hint, icon: 'image' };
-      return [image, remix, video, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
+      const style = { id: 'style-images', hint: state.images ? 'New pictures in the look of your examples' : image.hint, icon: 'image' };
+      const gif = { id: 'generate-gifs', hint: state.video ? 'Make 1 to 3 looping GIFs, in the look of an example if you attach one' : video.hint, icon: 'image' };
+      return [image, style, gif, remix, video, ...state.skills.map((k) => ({ id: k.id, hint: k.hint, icon: 'spark' }))];
     }
     function renderSlash() {
       const m = /^\/([a-z-]*)$/i.exec(promptEl.value);
@@ -3314,9 +3410,13 @@
       const cmd = /^\/([a-z-]+)\s*$/i.exec(promptEl.value);
       const skill = cmd && state.skills.find((k) => k.id === cmd[1].toLowerCase());
       const hint = skill ? `${skill.name}: ${skill.input}, then press Enter.` : IMAGE_CMD.test(promptEl.value) && !promptEl.value.replace(IMAGE_CMD, '').trim() ? (state.pending.some((p) => p.kind === 'image') ? 'Describe the change to your photo, then press Enter.' : 'Describe the picture, or attach a photo to change, then press Enter.') : '';
-      const video = VIDEO_CMD.test(promptEl.value) && !promptEl.value.replace(VIDEO_CMD, '').trim() ? 'Describe the scene and its movement, then press Enter.' : '';
-      const remix = REMIX_CMD.test(promptEl.value) && !promptEl.value.replace(REMIX_CMD, '').trim() ? 'Attach up to 4 pictures or paste a link, then name the theme and how many, for example “5 images, retro travel poster”.' : '';
-      if (hint || video || remix) setStatus(hint || video || remix); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
+      const media = [
+        [VIDEO_CMD, 'Describe the scene and its movement, then press Enter.'],
+        [GIF_CMD, 'Describe the scene and its movement, and say “2 GIFs of …” for more. Attach pictures to use their look.'],
+        [STYLE_CMD, 'Attach up to 4 example pictures, then say what to draw and how many, for example “4 images of city landmarks”.'],
+        [REMIX_CMD, 'Attach up to 4 pictures or paste a link, then name the theme and how many, for example “5 images, retro travel poster”.'],
+      ].find(([cmd]) => cmd.test(promptEl.value) && !promptEl.value.replace(cmd, '').trim());
+      if (hint || media) setStatus(hint || media[1]); else if (!state.busy) setStatus(state.temporary ? 'Temporary chat — not saved to your history.' : IDLE_STATUS);
     }
     promptEl.addEventListener('blur', closeSlash);
     promptEl.addEventListener('input', () => { autosize(); updateSendEnabled(); renderSlash(); showInputHint(); });
@@ -3540,17 +3640,18 @@
         if (await generateVideo(prompt) === false) { promptEl.value = text; autosize(); updateSendEnabled(); }
         return;
       }
-      if (IMAGE_CMD.test(text)) {
-        const prompt = text.replace(IMAGE_CMD, '').trim();
-        if (ready.some((p) => p.kind !== 'image') || ready.length > 1) { toast('/generate-image takes one photo, and no documents.'); return; }
-        const photo = ready[0] ? { name: ready[0].name, src: ready[0].ref } : null;
-        if (photo && !imageEditor()) { toast('Photo editing needs FLUX.2 Klein: run bash host/engines.sh flux.'); return; }
-        if (!prompt) return generateImage(prompt, { photo });
-        return sendImage(text, prompt, photo);
+      if (IMAGE_CMD.test(text) || STYLE_CMD.test(text) || GIF_CMD.test(text)) {
+        const { prompt, ...how } = imageRequest(text, ready.map((p) => ({ name: p.name, src: p.ref })));
+        if (ready.some((p) => p.kind !== 'image')) { toast('This command takes pictures, and no documents.'); return; }
+        if (how.photo && ready.length > 1) { toast('/generate-image changes one photo. To use pictures as examples of a look, send them with /style-images.'); return; }
+        if (how.photo && !imageEditor()) { toast('Photo editing needs FLUX.2 Klein: run bash host/engines.sh flux.'); return; }
+        if (STYLE_CMD.test(text) && !ready.length) { toast('Attach a picture that shows the style.'); return; }
+        if (!prompt) return generateImage(prompt, how);
+        return sendImage(text, prompt, how);
       }
       if (REMIX_CMD.test(text)) { await sendRemix(text, ready); return; }
       const editing = ready.every((p) => p.kind === 'image') && photoToEdit(text, ready.map((p) => ({ name: p.name, src: p.ref })), state.messages);
-      if (editing) return sendImage(text, text, editing);
+      if (editing) return sendImage(text, text, { photo: editing });
       const skill = state.skills.find((k) => text.toLowerCase() === '/' + k.id);
       if (skill && !ready.length && !state.messages.length) { toast(`${skill.name}: ${skill.input} after the command.`); return; }
       const refs = ready.filter((p) => p.kind === 'image').map((p) => `![${p.name.replace(/[[\]\n()]/g, '')}](${p.ref})`).join('\n');
@@ -3566,9 +3667,9 @@
     }
 
     // Empties the message box for a picture, and fills it again when nothing was added to the chat.
-    async function sendImage(text, prompt, photo) {
+    async function sendImage(text, prompt, how) {
       const sent = state.pending; promptEl.value = ''; state.pending = []; autosize(); renderAttachments();
-      if (await generateImage(prompt, { photo }) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
+      if (await generateImage(prompt, how) === false) { promptEl.value = text; state.pending = sent; autosize(); renderAttachments(); }
     }
 
     async function ask({ content, files, replace }) {
@@ -3722,7 +3823,20 @@
         setBusy(false); renderThread(true); renderSidebar(); if (outcome === 'done') readReply();
       });
     }
-    function retryLast() { const last = state.messages[state.messages.length - 1]; if (last && last.role === 'user' && REMIX_CMD.test(last.content)) { const { prompt, refs } = remixRequest(last.content); remixImages(prompt, refs, { again: true }); } else if (last && last.role === 'user' && VIDEO_CMD.test(last.content)) generateVideo(last.content.replace(VIDEO_CMD, '').trim(), { again: true }); else if (last && last.role === 'user' && IMAGE_CMD.test(last.content)) { const { prompt, photo } = imageRequest(last.content); generateImage(prompt, { again: true, photo }); } else if (last && last.role === 'user') answerAgain(last, state.messages.length); }
+    function retryLast() {
+      const last = state.messages[state.messages.length - 1];
+      if (last && last.role === 'user' && !runCommand(last.content, true)) answerAgain(last, state.messages.length);
+    }
+    // Runs a message that starts with a picture or video command. again: it is already in the chat.
+    // Returns false for any other message.
+    function runCommand(content, again = false) {
+      const text = content.replace(IMG_MD_RE, '').trim();
+      if (REMIX_CMD.test(text)) { const { prompt, refs } = remixRequest(content); remixImages(prompt, refs, { again }); }
+      else if (VIDEO_CMD.test(text)) generateVideo(text.replace(VIDEO_CMD, '').trim(), { again });
+      else if (IMAGE_CMD.test(text) || STYLE_CMD.test(text) || GIF_CMD.test(text)) { const { prompt, ...how } = imageRequest(text, picturesIn(content)); generateImage(prompt, { ...how, again }); }
+      else return false;
+      return true;
+    }
     function regenerate(reply, model) { const at = state.messages.indexOf(reply); if (at > 0) answerAgain(reply, at, model); }
     async function answerAgain(target, keep, model) {
       const conv = state.active; if (state.busy || !conv) return;
@@ -3747,9 +3861,7 @@
       const submit = () => {
         const content = [area.value.trim(), images].filter(Boolean).join('\n\n');
         if (!content && !m.files.length) return;
-        if (VIDEO_CMD.test(content)) { generateVideo(content.replace(VIDEO_CMD, '').trim()); return; }
-        if (REMIX_CMD.test(content)) { const { prompt, refs } = remixRequest(content); if (remixCount(prompt)) remixImages(prompt, refs); return; }
-        if (IMAGE_CMD.test(content)) { const { prompt, photo } = imageRequest(content); generateImage(prompt, { photo }); return; }
+        if (runCommand(content)) return;
         const photo = !m.files.length && photoToEdit(area.value, picturesIn(content), state.messages.slice(0, state.messages.indexOf(m)));
         if (photo) { generateImage(area.value.trim(), { photo }); return; }
         ask({ content, files: m.files, replace: m });
@@ -3774,10 +3886,13 @@
       const found = [attached, ...before.slice(-2).reverse().map((m) => picturesIn(m.content))].find((p) => p.length) || [];
       return found.length === 1 ? found[0] : null;
     }
-    // Splits a /generate-image message into what to do and the photo to do it to.
-    function imageRequest(content) {
-      const found = [...content.matchAll(IMG_MD_RE)][0];
-      return { prompt: content.replace(IMG_MD_RE, '').replace(IMAGE_CMD, '').trim(), photo: found ? { name: found[1], src: found[2] } : null };
+    // Splits an image command into what to draw and how to use its pictures: as examples of a look, or as
+    // the photo to change.
+    function imageRequest(text, pictures) {
+      const prompt = text.replace(IMAGE_CMD, '').replace(STYLE_CMD, '').replace(GIF_CMD, '').trim();
+      const gif = GIF_CMD.test(text);
+      const examples = gif || STYLE_CMD.test(text) || (state.styleMatch?.test(prompt) && !state.photoEdit?.match.test(prompt));
+      return examples ? { prompt, gif, style: pictures.slice(0, 4) } : { prompt, photo: pictures[0] || null };
     }
     // Redraws a photo as a JPEG the engine can read, turned the right way up, and picks a result size
     // of the same shape.
@@ -3795,22 +3910,33 @@
     }
     // again: the message is already in the chat, and only its picture is missing.
     // Returns false when nothing was added to the chat.
-    async function generateImage(prompt, { again = false, photo = null } = {}) {
-      if (!prompt) { toast('Describe the picture after /generate-image.'); return; }
+    async function generateImage(prompt, { again = false, photo = null, style = [], gif = false } = {}) {
+      const command = gif ? '/generate-gifs' : style.length ? '/style-images' : '/generate-image';
+      if (!prompt) { toast(`Describe the ${gif ? 'GIF' : 'picture'} after ${command}.`); return; }
+      if (gif && !state.video) await loadModels(); // it may have been set up since the page opened
+      if (gif && !state.video) { toast('GIFs use the video model, which is not set up yet: run bash host/engines.sh video, then ./.start.sh --build.'); return false; }
+      if (style.length && !modelCan(currentModel(), 'vision')) { toast(`${currentModel()} cannot read images. Choose a model with vision to match a style.`); return false; }
       state.replyError = ''; state.sending = true; setBusy(true);
       let conv;
       try {
         conv = await ensureConversation();
         if (!state.temporary && isUntitled(conv.title)) { const title = titleFrom(prompt); await S().rename(conv, title); conv.title = title; renderSidebar(); }
-        const request = ['/generate-image ' + prompt, photo && `![${photo.name.replace(/[[\]\n()]/g, '')}](${photo.src})`].filter(Boolean).join('\n\n');
+        const request = [`${command} ${prompt}`, (photo ? [photo] : style).map((p) => `![${altText(p.name)}](${p.src})`).join('\n')].filter(Boolean).join('\n\n');
         if (!again) state.messages = [...state.messages, await chatStore().append(conv, 'user', request)];
       } catch (err) { state.sending = false; setBusy(false); toast(err.message); return false; }
       const model = photo ? imageEditor() : currentImageModel();
-      const pictures = [];
-      await runMediaJob(conv, photo ? 'Editing the photo' : 'Creating images', {
-        path: '/api/images/generations',
-        body: async () => ({ prompt, model: model?.id, chat_model: currentModel(), render_text: true, ...(photo ? await photoForEdit(photo.src) : {}) }),
+      const pictures = []; let look = '';
+      await runMediaJob(conv, photo ? 'Editing the photo' : gif ? 'Creating GIFs. Keep this page open' : 'Creating images', {
+        path: gif ? '/api/gifs/generations' : '/api/images/generations',
+        body: async () => {
+          const out = { prompt, chat_model: currentModel(), ...(gif ? {} : { model: model?.id, render_text: true }) };
+          if (photo) return { ...out, ...await photoForEdit(photo.src) };
+          // All examples share the context of the chat model, so more of them are sent smaller.
+          if (style.length) { out.style_images = []; for (const p of style) out.style_images.push((await photoForEdit(p.src, style.length > 2 ? 640 : 1024)).image); }
+          return out;
+        },
         onLine: async (d, node) => {
+          if (d.style) look = d.style;
           if (!d.picture && !d.text_page) return;
           const title = altText(d.text_page?.title || prompt);
           const src = await keepPicture(d.picture?.image || drawTextPage(d.text_page, d.notebook));
@@ -3818,7 +3944,8 @@
           node.append(h('img', { src, alt: title, tabindex: '0', title: 'Open image' }));
           scrollToEnd();
         },
-        reply: (failed) => pictures.length && [...pictures, failed && 'Image generation stopped before completion.'].filter(Boolean).join('\n\n'),
+        // The look is shown so that it can be corrected and used again in a prompt.
+        reply: (failed) => pictures.length && [...pictures, look && `Style read from your ${style.length === 1 ? 'example' : 'examples'}: ${plainText(look)}`, failed && 'Image generation stopped before completion.'].filter(Boolean).join('\n\n'),
       });
     }
 
@@ -3867,9 +3994,11 @@
     }
 
     // ---------- Progress of pictures and clips ----------
+    // Model output about someone else's picture must not add links, pictures or formatting of its own.
+    const plainText = (text) => (text || '').replace(/[[\]`<>*]/g, '').replace(/https?:\/\//gi, '').trim();
     const altText = (text) => (text || '').replace(/[[\]\n()]/g, '');
     const keepPicture = async (dataURL) => (serverOwned() ? remote.upload(dataURL) : dataURL);
-    const STAGES = { waiting: 'Waiting for the model to be free', planning: 'Reading the pictures and planning the set', writing: 'Preparing readable text', loading: 'Loading the model', reading: 'Reading the description', drawing: 'Drawing', finishing: 'Finishing' };
+    const STAGES = { waiting: 'Waiting for the model to be free', styling: 'Reading the style of your examples', planning: 'Reading the pictures and planning the set', writing: 'Preparing readable text', loading: 'Loading the model', reading: 'Reading the description', drawing: 'Drawing', finishing: 'Finishing' };
     function progressBar(label) {
       const fill = h('i'); const name = h('span', { text: label }); const right = h('span'); const sub = h('div', { class: 'gen-sub', role: 'status' });
       const bar = h('div', { class: 'gen-bar uncounted', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
@@ -4050,6 +4179,10 @@
       viewer.blob = null; viewer.width = 0; viewerImg.style.width = '0';
       viewerSay(img.alt || '');
       show($('viewerEdit'), !!(state.images && imageEditor()));
+      const uploads = [...(img.closest('.msg')?.querySelectorAll('.md img') || [])].map((el) => ({ src: el.getAttribute('src'), alt: el.alt, id: (UPLOAD_RE.exec(el.getAttribute('src')) || [])[1] })).filter((p) => p.id);
+      const shown = uploads.find((p) => p.src === src);
+      show($('viewerPost'), !!shown && canPost());
+      $('viewerPost').onclick = () => openPost(shown, uploads.slice(0, 10));
       $('viewerDlg').showModal();
       viewerImg.alt = img.alt; viewerImg.src = src;
       if (viewerImg.complete) fitViewer();
@@ -4205,7 +4338,7 @@
       gateway_starting: 'The app started', postgres_ready_and_migrated: 'The database is ready', gateway_shutting_down: 'The app is stopping',
       interrupted_generations_recovered: 'Replies cut off by a restart were closed',
       ollama_unreachable: 'Ollama did not answer a chat', model_api_failed: 'A cloud model did not answer', configuration_invalid: 'The app could not start with these settings', list_models_failed: 'The model list could not be read', context_length_failed: 'The model size could not be read',
-      image_generation_failed: 'An image could not be made', remix_plan_failed: 'The pictures for a new set could not be read', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
+      image_generation_failed: 'An image could not be made', remix_plan_failed: 'The pictures for a new set could not be read', style_read_failed: 'The style of an example could not be read', gif_generation_failed: 'A GIF could not be made', buffer_request_failed: 'Buffer did not answer', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
       chat_model_release_failed: 'The chat model could not be unloaded before an image', transcription_failed: 'A recording could not be transcribed', document_read_failed: 'A document could not be read',
       data_key_invalid: 'The data key is missing or invalid, so authenticator apps are off', generation_save_failed: 'A reply could not be saved', generation_checkpoint_failed: 'A reply could not be saved while it was being written',
       prompt_injection_signal_detected: 'A message or file contained text that tries to give the model orders',
@@ -4213,6 +4346,7 @@
       'auth.password_change': 'Changed the password', 'auth.password_reset': 'Reset the password', 'auth.logout_others': 'Signed out other devices',
       'auth.totp_enable': 'Turned on the authenticator app', 'auth.totp_remove': 'Removed the authenticator app', 'auth.recovery_codes': 'Created new recovery codes',
       'auth.passkey_add': 'Added a passkey', 'auth.passkey_remove': 'Removed a passkey', 'conversations.delete_all': 'Deleted all chats',
+      'connector.connect': 'Connected a plugin', 'connector.disconnect': 'Disconnected a plugin', 'buffer.post.draft': 'Sent a draft to Buffer', 'buffer.post.queue': 'Added a post to the Buffer queue',
       'agent.approve': 'Approved an agent step', 'agent.reject': 'Rejected an agent step',
     };
     const logText = (id) => LOG_TEXT[id] || (id.startsWith('agent.tool.') ? 'Used the tool ' + id.slice(11) : id.replace(/[._]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
@@ -4840,6 +4974,7 @@
       renderThread(); setView('chat'); updateSendEnabled(); $('prompt').focus();
       const id = pathConv();
       if (id) { await openConv(id, { fromHistory: true }); if (!state.active) setPath(null, true); }
+      await finishBuffer();
     }
     async function boot() {
       applyPrefs(); checkHealth(); setInterval(checkHealth, 30000);

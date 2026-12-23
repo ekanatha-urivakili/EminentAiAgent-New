@@ -77,6 +77,7 @@ type Server struct {
 	voice      Transcriber
 	voiceReady func(context.Context) bool
 	vault      *crypto.Vault // seals authenticator secrets; nil disables authenticator apps
+	buffer     *bufferLink   // posts to social channels; nil without a database and a vault
 	docs       DocumentReader
 	logs       *applog.Log   // recent entries for the Logs page; nil shows only activity
 	docLane    chan struct{} // bounds memory held by large uploads
@@ -192,7 +193,8 @@ func (s *Server) originAllowed(origin, host string) bool {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /{$}", s.handleUI)
-	s.mux.HandleFunc("GET /c/{id}", s.handleUI) // deep link to a chat; the page reads the id itself
+	s.mux.HandleFunc("GET /c/{id}", s.handleUI)         // deep link to a chat; the page reads the id itself
+	s.mux.HandleFunc("GET /connect/buffer", s.handleUI) // Buffer sends the browser back here
 	s.mux.HandleFunc("GET /carousel", s.handleCarouselUI)
 	s.mux.HandleFunc("POST /api/carousel", s.handleCarousel)
 	s.mux.HandleFunc("GET /livez", s.handleLivez)
@@ -234,6 +236,7 @@ func (s *Server) routes() {
 	// Phase 2 Conversation Tree & FTS routes
 	s.mux.HandleFunc("POST /api/images/generations", s.handleImageGeneration)
 	s.mux.HandleFunc("POST /api/videos/generations", s.handleVideoGeneration)
+	s.mux.HandleFunc("POST /api/gifs/generations", s.handleGIFGeneration)
 	s.mux.HandleFunc("POST /api/images/import", s.handleImportImage)
 	s.mux.HandleFunc("POST /api/images/remix", s.handleRemix)
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
@@ -279,6 +282,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/plugins", s.handleCreatePlugin)
 	s.mux.HandleFunc("PATCH /api/plugins/{id}", s.handlePatchPlugin)
 	s.mux.HandleFunc("DELETE /api/plugins/{id}", s.handleDeletePlugin)
+	s.mux.HandleFunc("POST /api/buffer/connect", s.handleBufferConnect)
+	s.mux.HandleFunc("POST /api/buffer/complete", s.handleBufferComplete)
+	s.mux.HandleFunc("GET /api/buffer/channels", s.handleBufferChannels)
+	s.mux.HandleFunc("POST /api/buffer/posts", s.handleBufferPost)
+	s.mux.HandleFunc("DELETE /api/buffer", s.handleBufferDisconnect)
 	s.mux.HandleFunc("GET /api/notifications", s.handleListNotifications)
 	s.mux.HandleFunc("POST /api/notifications", s.handleCreateNotification)
 	s.mux.HandleFunc("PATCH /api/notifications/{id}/read", s.handleMarkNotificationRead)

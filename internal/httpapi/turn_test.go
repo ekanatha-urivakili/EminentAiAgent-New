@@ -419,6 +419,23 @@ func TestTurn_ChatsAreIsolatedBetweenAccounts(t *testing.T) {
 	}
 }
 
+// Deleting cancels the reply, which saves what it has at the same moment. The two used to deadlock.
+func TestTurn_DeletingARunningChatNeverDeadlocks(t *testing.T) {
+	alice, model, _, _ := newTurnServer(t)
+	for i := range 12 {
+		model.setHold(true)
+		conv, branch := alice.newConversation("t")
+		alice.turn(branch, obj{"content": "running"})
+		path := "/api/conversations"
+		if i%2 == 0 {
+			path += "/" + conv
+		}
+		if code, out := alice.do("DELETE", path, nil); code != http.StatusOK {
+			t.Fatalf("round %d: DELETE %s: got %d %v", i, path, code, out)
+		}
+	}
+}
+
 func TestAuth_ChangePasswordKeepsOnlyThisSession(t *testing.T) {
 	alice, _, _, base := newTurnServer(t)
 	login := func(password string) (*client, int) {

@@ -18,3 +18,9 @@ var PhotoEdit = PhotoEditRule{
 		`|code|json|csv|html|css|sql|markdown|latex|python|golang|javascript|typescript|functions?|loops?|variables?|methods?|class|query|bugs?|errors?|tests?` +
 		`|shorter|longer|simpler|clearer|faster)\b`,
 }
+
+// StyleReference finds requests that name the attached picture as an example of a look, such as "a fox in
+// this style", instead of a picture to change. The page applies it to /generate-image, after Match above:
+// "add a hat in the same style" stays an edit. Like above, it must mean the same in RE2 and in JavaScript.
+const StyleReference = `\b(?:(?:this|that|the same|the attached|a matching|a similar|its|their)(?:\s+[a-z-]+){0,2}?\s+(?:style|theme|look|aesthetic|vibe)` +
+	`|(?:style|theme|look|aesthetic|vibe)\s+(?:of|from|in|as)\s+(?:the|this|that|these|those|my)(?:\s+[a-z-]+){0,2}?\s+(?:images?|pictures?|photos?|examples?|references?|attachments?|screenshots?|posts?|slides?))\b`
