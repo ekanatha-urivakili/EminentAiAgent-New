@@ -33,6 +33,7 @@ type Config struct {
 	RingMaxEvents     int
 	PublicURL         string // browser-facing base URL, used in reset links
 	WorkspaceSocket   string
+	WorkspaceRoot     string // the folder of the Mac that workspace-runner sees; shown to the admin, never opened here
 	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
 
@@ -240,6 +241,7 @@ func Load() Config {
 		RingMaxEvents:     2048,
 		PublicURL:         publicURL,
 		WorkspaceSocket:   strings.TrimSpace(os.Getenv("WORKSPACE_RUNNER_SOCK")),
+		WorkspaceRoot:     envOr("WORKSPACE_HOST_ROOT", ""),
 		DocsSocket:        strings.TrimSpace(os.Getenv("DOC_RUNNER_SOCK")),
 		AllowedOrigins:    origins,
 		TLSAddr:           envOr("TLS_ADDR", ":8443"),

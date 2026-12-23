@@ -133,9 +133,13 @@ Type `/` in the chat box to pick a skill. Every skill appends strict grounding g
 
 Open the **Agents** tab in the PWA (`/app/agents`), the **Agents** view in Classic (`/`), or run `cmd/agent` from your terminal.
 
+- **Allow a project folder first**: Agents see no files until you do.
+  1. On the Mac, run `bash host/workspace.sh`, pick the folder that holds your projects, and run `./.start.sh`.
+  2. In the app, open **Space → Project folders → Add folder**. Choose **Read only** for reviews, or **Read and change** for agents that write code.
+  3. In **Agents**, choose the folder for the run. If a writing agent meets a read-only folder, the app asks for the permission before it starts.
 - **Choose any model per run**: Pick a local **Ollama** model (`qwen3.5:4b`) OR a cloud model (**Anthropic Claude**, **OpenAI**, **Gemini**, **OpenRouter**, or custom) right from the model selector.
 - **Hard security boundaries (enforced in Go)**:
-  - Sandboxed `workspace-runner` (`network_mode: none`, mounts only `WORKSPACE_ROOT`, symlink-escape blocked, `.env`/`.ssh`/`.aws` denied).
+  - Sandboxed `workspace-runner` (`network_mode: none`, mounts only `WORKSPACE_ROOT`, confined to the folder of the run, symlink-escape blocked, `.env`/`.ssh`/`.aws` denied).
   - Step budget, token budget (`60,000`), wall-clock budget (`10m`), and 3x identical-call loop detection.
   - **Human-in-the-Loop (HITL)**: Every `write_file` and `web.fetch` pauses for explicit **Approve / Reject** bound to `(step_id, action_digest)`, releasing the GPU lane immediately while waiting.
   - **Taint tracking**: Reading external web data marks the run **Tainted** and wraps content in `<untrusted_data>` delimiters.
@@ -233,7 +237,7 @@ Open **Create → Carousel Studio** in the PWA, **+ → Instagram carousel** in 
 
 ## 9. Space, Projects, Plugins, Dot Notifications, Voice & Search
 
-- **Space**: Upload reusable reference documents (specs, API contracts, style guides) available across multiple chats.
+- **Space** (`/app/space`): **Project folders** holds the permissions for agents. **Documents** holds reference files (specs, API contracts, style guides) for more than one chat: upload, search, and press **Use in chat**.
 - **Projects**: Group related conversations with shared custom instructions and Space files.
 - **Plugins & Connectors**: Manage per-tool policies (`Read-only`, `Ask`, `Blocked`) and connect Buffer.
 - **Dot**: View workspace alerts and notes (unread count badge appears on the **More** tab in the PWA).
@@ -249,7 +253,7 @@ Open **Create → Carousel Studio** in the PWA, **+ → Instagram carousel** in 
 - **Install PWA on Mac Dock**: Visit `http://localhost:5210/app/` → Safari (**File → Add to Dock**) or Chrome (install icon in address bar).
 - **Install PWA on iPhone**:
   - **At home (private Wi-Fi HTTPS)**: `bash host/https.sh && ./.start.sh --build`, AirDrop `secrets/tls/ca.crt` to your iPhone, enable trust in **Settings → General → About → Certificate Trust Settings**, then Safari **Share → Add to Home Screen**.
-  - **Anywhere (Cloudflare Tunnel)**: Create a Cloudflared tunnel + Cloudflare Access email policy, then `bash host/tunnel.sh https://chat.example.com && ./.start.sh --build`.
+  - **Anywhere (Cloudflare Tunnel)**: Protect an address with Cloudflare Access, create a tunnel, then `bash host/tunnel.sh https://chat.example.com && ./.start.sh --build`.
   - Full walkthrough: [docs/phone.md](phone.md).
 
 ---
@@ -265,14 +269,20 @@ Yes. Switch models in the composer anytime, click **Answer again → Use <other 
 ### Why does an agent pause for approval, and what does "Tainted" mean?
 Read-only tools run inside a network-less sandbox without interruption. Every `write_file` and `web.fetch` requires explicit human approval bound to the exact arguments and action digest (and frees the GPU lane while waiting). If an agent reads external web data, it is marked **Tainted** to defend against indirect prompt injection by forcing strict approval on sensitive follow-up steps.
 
-### Why does Agents say "Workspace runner is not active"?
-Workspace agents require the `workspace-runner` container started by `./.start.sh` (without `--no-profiles`). On cloud servers like Railway without a local workspace mount, use Chat slash commands (`/code-review`, `/security-review`, `/debug`, etc.) or run `go run ./cmd/agent` locally with your API key.
+### Why does it say "Agents cannot reach your project folders"?
+The folder service is not running, or macOS does not let it read. Most often the folder in `WORKSPACE_ROOT` was moved or renamed: run `bash host/workspace.sh`, pick it again, and run `./.start.sh`. If macOS refuses, allow Docker in **System Settings → Privacy & Security → Files and Folders**. `bash host/doctor.sh` names the problem. On cloud servers like Railway there are no project folders: use Chat slash commands (`/code-review`, `/security-review`, `/debug`, etc.) or run `go run ./cmd/agent` locally with your API key.
+
+### What can an agent see, and how do I take a permission back?
+Only the folder you picked for the run, and never `.env` files or keys in it. Remove the folder in **Space → Project folders**, or set it to **Read only**; that applies at once, also to a run that has started. Only the admin account can allow folders.
+
+### How do I reach the app from my iPhone, away from home?
+With a Cloudflare Tunnel. You need a Cloudflare account and a domain on it. [The steps, and what to do when it does not work](phone.md#anywhere-with-a-cloudflare-tunnel), are in the phone guide and in the app under **More → Guide & FAQs** (search for "tunnel").
 
 ### How do I cap OpenAI / Claude API costs?
 Set `CLOUD_MODELS` to allow only specific models, lower `CLOUD_CONTEXT_TOKENS` (default `128000`), keep `SETUP_TOKEN` set on any network-exposed gateway, and configure a monthly spending cap in your provider dashboard.
 
 ### What is the difference between `/app/` (PWA) and `/` (Classic)?
-Both share the exact same database, session, and APIs. `/app/` is the installable React/TypeScript PWA with native Chats, Streaming, Attachments, Search, Sharing, Agents, and Guide & FAQs. Create (images/GIFs/video), Space, Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a **Back to the app** link.
+Both share the exact same database, session, and APIs. `/app/` is the installable React/TypeScript PWA with native Chats, Streaming, Attachments, Search, Sharing, Agents, Space, and Guide & FAQs. Create (images/GIFs/video), Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a **Back to the app** link.
 
 ### Does the PWA cache my private chats offline?
 No. The service worker (`web/src/sw.ts`) caches only static build assets — never `/api/*`, messages, uploads, or files. Signing out deletes the app cache too.

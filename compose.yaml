@@ -37,6 +37,7 @@ services:
       HOST_BRIDGE_TOKEN_FILE: "/run/secrets/bridge_token"
       DATA_KEY_FILE: "/run/secrets/data_key"
       WORKSPACE_RUNNER_SOCK: "/run/eai-ipc/runner.sock"
+      WORKSPACE_HOST_ROOT: "${WORKSPACE_ROOT:-.}" # only its name: the gateway has no access to the files
       DOC_RUNNER_SOCK: "/run/eai-docs/docs.sock"
       POSTGRES_HOST: "postgres"
       POSTGRES_PORT: "5432"

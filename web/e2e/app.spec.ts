@@ -121,9 +121,8 @@ test('a picture command goes on in the classic page, and is not sent by itself',
   await expect(page).toHaveURL('/');
   await page.getByRole('link', { name: 'Back to the app' }).click();
   await expect(page).toHaveURL('/app/');
-  // The tab leads to the right place in the classic page, too.
-  await page.getByRole('link', { name: 'Space' }).filter({ visible: true }).click();
-  await page.getByRole('link', { name: /Open Space/ }).click();
+  // A tab that is not built yet leads to the right place in the classic page, too.
+  await page.goto('/?from=app&view=space');
   await expect(page.locator('#spaceView')).toBeVisible();
 });
 
@@ -217,17 +216,36 @@ test('nothing is cut off on More and in the message box', async ({ page }) => {
   await expect.poll(async () => (await box(page).inputValue()) === '' || (await cut('.composer textarea')).length === 0).toBe(true);
 });
 
-test('opens the Guide & FAQs, searches, and loads an example into chat and agents', async ({ page }) => {
+test('opens the Guide & FAQs, switches vertical sidebar tabs, expands/collapses, and loads an example into chat and agents', async ({ page }) => {
   await signUp(page);
   await page.getByRole('link', { name: 'More' }).filter({ visible: true }).click();
   await page.getByRole('button', { name: /Guide & FAQs/ }).click();
   await expect(page).toHaveURL('/app/guide');
   await expect(page.getByRole('heading', { name: 'Guide & FAQs' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Guide categories' })).toHaveAttribute('aria-orientation', 'vertical');
 
+  // Switch category in the vertical second sidebar, then expand/collapse items on the right.
+  await page.getByRole('tab', { name: /Slash Skills/ }).click();
+  const codeSkillsBtn = page.getByRole('button', { name: /Code slash commands/ });
+  const writingSkillsBtn = page.getByRole('button', { name: /Writing & planning slash commands/ });
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await writingSkillsBtn.click();
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+
+  // Search across all sections, then open a prompt example in Chat.
+  await page.getByRole('tab', { name: /^All/ }).click();
   await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('claude');
   await expect(page.getByText(/OpenAI, Claude \(Anthropic\)/)).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('/code-review');
   await page.getByRole('button', { name: 'Try in Chat' }).first().click();
+  await expect(page).toHaveURL('/app/new');
   await expect(box(page)).toHaveValue(/^\/code-review /);
 
   await page.getByRole('link', { name: 'Agents' }).filter({ visible: true }).click();
@@ -237,4 +255,118 @@ test('opens the Guide & FAQs, searches, and loads an example into chat and agent
   await expect(page.getByLabel('Agent model')).toBeVisible();
   await page.getByRole('button', { name: 'Use example' }).click();
   await expect(page.getByLabel('Goal')).not.toHaveValue('');
+});
+
+test('the Guide has every step for the tunnel', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/app/guide');
+  await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('zero trust');
+  await page.getByText('How do I reach the app from my iPhone anywhere').click();
+  await expect(page.getByText(/http:\/\/gateway:8080\. Add nothing else/)).toBeVisible();
+  await expect(page.getByText(/bash host\/tunnel\.sh https:/).filter({ visible: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+async function signInAdmin(page: Page, browser: string) { // made by run.sh
+  await page.goto('/app/');
+  await page.getByLabel('Email').fill(`admin-${browser}@example.com`);
+  await page.getByLabel('Password').fill('password1');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Chats' }).filter({ visible: true })).toBeVisible();
+}
+const tab = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).filter({ visible: true }).click();
+const run = async (page: Page, role: string, folder: string, goal: string) => {
+  await page.getByLabel('Agent role').selectOption(role);
+  await page.getByLabel('Project folder').selectOption({ label: folder });
+  await page.getByLabel('Goal').fill(goal);
+  await page.getByRole('button', { name: 'Run agent' }).click();
+};
+
+test('allows a folder, reviews it, and changes it only with permission', async ({ page }, info) => {
+  const folder = 'demo-' + info.project.name; // every browser has its own
+  await signInAdmin(page, info.project.name);
+  await tab(page, 'Space');
+  await page.getByRole('button', { name: 'Add folder' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('/Users/me/Projects', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: folder, exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'src' })).toBeVisible();
+  await dialog.getByRole('button', { name: `Allow “${folder}”` }).click();
+  await expect(page.getByLabel(`What agents may do in ${folder}`, { exact: true })).toHaveValue('read');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await tab(page, 'Agents');
+  const active = page.getByRole('region', { name: 'Active agent run' });
+  await run(page, 'code-reviewer', folder + ' (read only)', 'read notes.txt');
+  await expect(active.locator('.agent-answer')).toContainText('The demo code is 4711.');
+
+  // A role that writes asks for the folder first, and then for every change.
+  await run(page, 'engineer', folder + ' (read only)', 'write out.txt: made by the agent');
+  await page.getByRole('dialog').getByRole('button', { name: 'Allow and run' }).click();
+  await expect(active.getByText('Approval required')).toBeVisible();
+  await expect(active.locator('.callout')).toContainText('made by the agent');
+  await active.getByRole('button', { name: 'Reject' }).click();
+  await expect(active.locator('.pill').first()).not.toHaveText(/approval/i);
+  await run(page, 'code-reviewer', folder, 'read out.txt');
+  await expect(active).toContainText(/not found|no such file|does not exist/i);
+
+  await run(page, 'engineer', folder, 'write out.txt: made by the agent');
+  await active.getByRole('button', { name: 'Approve' }).click();
+  await expect(active.locator('.agent-answer')).toBeVisible();
+  await run(page, 'code-reviewer', folder, 'read out.txt');
+  await expect(active.locator('.agent-answer')).toContainText('second line');
+
+  await tab(page, 'Space');
+  await page.getByRole('button', { name: `Remove ${folder}`, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button').last().click();
+  await expect(page.getByLabel(`What agents may do in ${folder}`, { exact: true })).toHaveCount(0);
+});
+
+test('the classic page runs agents in an allowed folder', async ({ page }, info) => {
+  const folder = 'classic-' + info.project.name;
+  await signInAdmin(page, info.project.name);
+  const made = await page.evaluate((path) => fetch('/api/workspace/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, access: 'read' }) }).then((r) => r.status), folder);
+  expect(made).toBe(201);
+  await page.goto('/?from=app&view=agents');
+  await page.locator('#agentFolderSelect').selectOption({ label: folder + ' (read only)' });
+  await page.locator('#agentSelect').selectOption('code-reviewer');
+  await page.locator('#goal').fill('read notes.txt');
+  await page.locator('#runBtn').click();
+  await expect(page.locator('#agentView')).toContainText('The demo code is 4711.');
+  await page.locator('#agentSelect').selectOption('engineer');
+  await page.locator('#goal').fill('write out.txt: no');
+  await page.locator('#runBtn').click();
+  await expect(page.getByText(/is read only/)).toBeVisible();
+});
+
+test.describe(() => {
+  test.use({ serviceWorkers: 'block' }); // WebKit cannot fake a reply while one is active
+  test('says why agents have no files: another account, or the folder service is off', async ({ page }) => {
+    await signUp(page);
+    await tab(page, 'Agents');
+    await expect(page.getByText('Agents have no folder here')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run agent' })).toBeDisabled();
+    await page.route('**/api/workspace', (route) => route.fulfill({ json: { status: 'offline', detail: 'the folder service is not running', root: '/Users/me/Projects', can_manage: true, folders: [] } }));
+    await tab(page, 'Space');
+    await expect(page.getByText('Agents cannot reach your project folders')).toBeVisible();
+    await expect(page.getByText('bash host/workspace.sh')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add folder' })).toHaveCount(0);
+  });
+});
+
+test('keeps documents in Space and uses one in a chat', async ({ page }) => {
+  await signUp(page);
+  await tab(page, 'Space');
+  await expect(page.getByText('No documents yet.')).toBeVisible();
+  await page.locator('input[type=file][aria-label="Choose documents"]').setInputFiles({ name: 'style.txt', mimeType: 'text/plain', buffer: Buffer.from('be brief') });
+  await page.getByRole('button', { name: 'Use in chat: style.txt' }).click();
+  await expect(page).toHaveURL('/app/new');
+  await box(page).fill('what does it say?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(reply(page)).toContainText('Reply from');
+  await expect(page.getByRole('link', { name: 'style.txt' })).toBeVisible();
+  await tab(page, 'Space');
+  await page.getByRole('button', { name: 'Delete style.txt' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No documents yet.')).toBeVisible();
 });

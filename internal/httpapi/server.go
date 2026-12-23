@@ -34,6 +34,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/routing"
 	"github.com/eminentai/eminentai-local/internal/store"
 	"github.com/eminentai/eminentai-local/internal/webui"
+	"github.com/eminentai/eminentai-local/internal/workspace"
 )
 
 //go:embed ui.html
@@ -74,6 +75,7 @@ type Server struct {
 	redis      *redisx.Client
 	mailer     *mail.Client
 	agents     *agents.Manager
+	folders    *workspace.Client // the runner that agents reach files through
 	images     image.Engine
 	voice      Transcriber
 	voiceReady func(context.Context) bool
@@ -118,9 +120,9 @@ func (s *Server) WithDocuments(d DocumentReader) *Server {
 	return s
 }
 
-// WithAgents enables the agent routes.
-func (s *Server) WithAgents(m *agents.Manager) *Server {
-	s.agents = m
+// WithAgents enables the agent routes. folders is the runner that holds the files.
+func (s *Server) WithAgents(m *agents.Manager, folders *workspace.Client) *Server {
+	s.agents, s.folders = m, folders
 	return s
 }
 
@@ -296,6 +298,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/notifications/read-all", s.handleMarkAllNotificationsRead)
 	s.mux.HandleFunc("DELETE /api/notifications/{id}", s.handleDeleteNotification)
 	s.mux.HandleFunc("GET /api/usage", s.handleUsageSummary)
+
+	// Project folders: which ones agents may read, and in which they may propose changes
+	s.mux.HandleFunc("GET /api/workspace", s.handleGetWorkspace)
+	s.mux.HandleFunc("GET /api/workspace/browse", s.handleBrowseWorkspace)
+	s.mux.HandleFunc("POST /api/workspace/folders", s.handleGrantFolder)
+	s.mux.HandleFunc("PATCH /api/workspace/folders/{id}", s.handlePatchFolder)
+	s.mux.HandleFunc("DELETE /api/workspace/folders/{id}", s.handleDeleteFolder)
 
 	// Agent catalog, runs and human approvals
 	s.mux.HandleFunc("GET /api/agents", s.handleListAgents)

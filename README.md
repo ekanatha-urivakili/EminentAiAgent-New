@@ -47,7 +47,7 @@
 | --- | --- |
 | 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
 | 🎨 **Embedded UI** | The classic page is one HTML/CSS/JS file (`internal/httpapi/ui.html`), embedded in the Go gateway binary and locked down with a SHA-256 Content Security Policy. |
-| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. Includes sign-in, streaming chat, native **Agents** (Ollama, OpenAI & Claude), and an interactive **Guide & FAQs** (`/app/guide`). [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
+| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. Includes sign-in, streaming chat, native **Agents** (Ollama, OpenAI & Claude), **Space** with your project folders and documents, and an interactive **Guide & FAQs** (`/app/guide`). [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
 | 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
 | 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
@@ -105,7 +105,7 @@ flowchart TB
 
 1. **No Direct External Exposure**: `gateway` binds strictly to `127.0.0.1:${GATEWAY_PORT}` with Host and Origin allow-lists. `postgres`, `redis`, and `mailpit` live on an `internal: true` Docker network.
 2. **Hostile File Isolation (`doc-runner`)**: Binary PDF/DOCX parsing runs in a `network_mode: none`, read-only container with `cap_drop: [ALL]`, `pids_limit: 64`, and no secrets or filesystem mounts.
-3. **Human-Approved Workspace Edits (`workspace-runner`)**: Runs with `network_mode: none` and mounts only `WORKSPACE_ROOT`. Every `write_file` or `web_fetch` requires explicit user approval enforced in Go (`internal/policy`), and every tool decision is recorded in the append-only audit log.
+3. **Human-Approved Workspace Edits (`workspace-runner`)**: Runs with `network_mode: none` and mounts only `WORKSPACE_ROOT`. Below it, an agent opens only the one folder that the admin account allowed for it, for reading or for changes; the permission is checked again on every call. Every `write_file` or `web_fetch` requires explicit user approval enforced in Go (`internal/policy`), and every tool decision is recorded in the append-only audit log.
 4. **Prompt & Output Guardrails**: All untrusted text (files, web pages, tool outputs) passes through `guardrails.WrapUntrusted*`; model outputs are decoded with `guardrails.DecodeStrictJSON`.
 
 ### Services & Resource Budgets
@@ -146,7 +146,8 @@ What `./.start.sh` automates:
 3. **Ollama check** — verifies Ollama is reachable on `127.0.0.1:11434` and checks whether `DEFAULT_MODEL` is pulled; opens the Ollama app if it is not running, and warns if it stays offline.
 4. **Port cleanup** — cleanly stops conflicting containers or local processes holding `GATEWAY_PORT` (and `MAILPIT_UI_PORT` when enabled) without disrupting Docker Desktop.
 5. **Host bridge** — starts it for images and voice input, if `host/engines.sh` has been run.
-6. **Starts all services** — brings up core services plus `workspace` and `mcp` profiles and waits for `/livez` readiness.
+6. **Project folder** — if `WORKSPACE_ROOT` was moved or renamed, it asks you to choose the folder again, because agents cannot work without it.
+7. **Starts all services** — brings up core services plus `workspace` and `mcp` profiles and waits for `/livez` readiness.
 
 ```bash
 ./.start.sh --build        # Rebuild the Docker images and the host bridge before starting
@@ -244,7 +245,13 @@ bash host/doctor.sh
 
 ## 🤖 Built-in Agents
 
-Run agents from the **Agents** tab in the Web UI or directly from your terminal using `cmd/agent`:
+An agent works in one project folder, and only after you allowed it:
+
+1. On the Mac, run `bash host/workspace.sh` and pick the folder that holds your projects, then `./.start.sh`. Docker sees nothing outside it.
+2. In the app, open **Space → Project folders → Add folder** and allow a project: **Read only** for reviews, or **Read and change** for agents that write code. Only the admin account can do this.
+3. Open **Agents**, pick the folder, a role and a model. You approve every change before it is written.
+
+You can also run them from your terminal with `cmd/agent`:
 
 ```bash
 # List all 12 built-in agent roles
@@ -279,7 +286,7 @@ go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for
 | --- | --- | --- |
 | `TZ` | `Europe/London` | Container timezone |
 | `GATEWAY_PORT` | `5210` | Loopback host port for the Web UI & API |
-| `WORKSPACE_ROOT` | Repo root | Host directory mounted into `workspace-runner` |
+| `WORKSPACE_ROOT` | Repo root | The folder with your projects, mounted into `workspace-runner`. Change it with `host/workspace.sh` |
 | `DEFAULT_MODEL` | `qwen3.5:4b` | Default model for chat and agents: an Ollama model, or `provider/model` |
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers; `off` runs without Ollama |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MODEL_API_*` | *(empty)* | Cloud models, see [docs/railway.md](docs/railway.md) |
@@ -362,6 +369,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ├── host/
 │   ├── install.sh             # Generates .env and local secrets/
 │   ├── https.sh & tunnel.sh   # Set up the addresses for a phone
+│   ├── workspace.sh           # Chooses the folder with your projects and checks that Docker may read it
 │   ├── engines.sh             # Sets up the image and voice engines and builds the host bridge
 │   └── doctor.sh              # Environment and health diagnostics
 ├── internal/

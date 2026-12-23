@@ -127,8 +127,9 @@ func main() {
 
 	var runs *agents.Manager
 	if cfg.WorkspaceSocket != "" {
-		runs = agents.NewManager(models, cfg.DefaultModel, ctrl, workspace.NewClient(cfg.WorkspaceSocket), webtools.Fetch, auditStep(db, logger))
-		handler.WithAgents(runs)
+		folders := workspace.NewClient(cfg.WorkspaceSocket)
+		runs = agents.NewManager(models, cfg.DefaultModel, ctrl, folders, webtools.Fetch, auditStep(db, logger))
+		handler.WithAgents(runs, folders)
 	}
 
 	srv := &http.Server{

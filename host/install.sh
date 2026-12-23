@@ -23,5 +23,5 @@ if [ ! -f ".env" ]; then
       *) printf '%s\n' "$line" ;;
     esac
   done < .env.example > .env
-  echo "Created .env. Agents can access WORKSPACE_ROOT=$(pwd); change it to work on another project."
+  echo "Created .env. Agents can be allowed to use $(pwd). For your other projects, run: bash host/workspace.sh"
 fi

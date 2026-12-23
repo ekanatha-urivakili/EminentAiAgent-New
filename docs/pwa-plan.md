@@ -1,6 +1,6 @@
 # Plan: React, Vite and TypeScript PWA with an iOS tab bar
 
-**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 5 is built too, but not yet tried on a real iPhone. Steps 3, 4 and 6 are open. The [feature list](#feature-list) shows what still opens in the classic page.
+**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 5 is built too, but not yet tried on a real iPhone. Of step 4, Agents, Space and sharing are built. Steps 3 and 6 are open. The [feature list](#feature-list) shows what still opens in the classic page.
 
 ## Goal
 
@@ -133,9 +133,9 @@ Step 6 can start when every row says "New app".
 | Chat | Temporary chats, voice input, reading aloud | Classic |
 | Chats | Projects, archive | Classic |
 | Shared chat | The public read-only page | Classic |
-| Agents | Runs, model picker (Ollama/OpenAI/Claude), approvals | New app |
+| Agents | Project folder, runs, model picker (Ollama/OpenAI/Claude), approvals | New app |
 | Guide & FAQs | Searchable feature guide, copyable/tryable examples, FAQs | New app |
-| Space | Upload, find, delete | Classic |
+| Space | Project folders for agents; upload, find, use in a chat, delete | New app |
 | Dot | Notes, alerts | Classic; the new app shows the unread count |
 | Plugins | Connectors, Buffer | Classic |
 | Logs | Problems, sessions, system health, usage | Classic |

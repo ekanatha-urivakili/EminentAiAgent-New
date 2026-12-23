@@ -15,7 +15,7 @@ const DEFAULT_PREFS: Prefs = {
 
 export interface Ask { title: string; text: string; ok: string; danger?: boolean; input?: string; run(value: string): Promise<void> | void }
 export interface Picture { src: string; alt: string }
-export interface AgentPreset { agent: string; goal: string }
+export interface AgentPreset { agent: string; goal: string; folder?: string }
 export interface ModelGroup { provider: string; models: string[] }
 
 interface AppState {

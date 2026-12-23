@@ -15,6 +15,9 @@ type Definition struct {
 	Prompt      string   `json:"-"`
 }
 
+// Writes reports whether the agent can propose changes to files.
+func (d Definition) Writes() bool { return slices.Contains(d.Tools, ToolWriteFile) }
+
 var (
 	readTools  = []string{ToolListDirectory, ToolReadFile, ToolSearchContent, ToolSearchFiles}
 	writeTools = append(slices.Clone(readTools), ToolWriteFile)

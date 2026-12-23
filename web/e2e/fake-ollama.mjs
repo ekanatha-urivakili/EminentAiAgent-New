@@ -18,6 +18,13 @@ createServer(async (req, res) => {
   const slow = /slow/.test(asked);
   const text = /markup/.test(asked) ? 'Before <img src=x onerror="document.title=\'hacked\'"> and [link](javascript:alert`1`) after'
     : /long|slow/.test(asked) ? Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n') : `Reply from **${body.model}** with \`code\`.`;
+  if (body.tools) { // an agent: its goal says what to do, and its answer repeats what the tool said
+    const goal = body.messages.map((m) => m.content).join('\n').match(/(read|write) (\S+\.txt)(?:: (.*))?/);
+    if (body.messages.at(-1).role === 'tool' || !goal) line({ content: 'The tool said: ' + asked });
+    else line({ tool_calls: [{ function: goal[1] === 'read' ? { name: 'read_file', arguments: { path: goal[2] } } : { name: 'write_file', arguments: { path: goal[2], content: goal[3] + '\nsecond line' } } }] });
+    line({}, { done: true, done_reason: 'stop', eval_count: 5 });
+    return res.end();
+  }
   if (body.think) line({ thinking: 'Let me think.' });
   for (const word of text.split(/(?<= |\n)/)) { line({ content: word }); if (slow) await pause(40); if (res.destroyed) return; }
   line({}, { done: true, done_reason: 'stop', eval_count: 12, total_duration: 5e8 });

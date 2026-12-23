@@ -3,6 +3,8 @@ export type GuideCategory = 'models' | 'chat' | 'skills' | 'agents' | 'create' |
 export interface GuideExample {
   label: string;
   text: string;
+  /** Optional ready-to-send prompt text when `text` includes extra instructions (e.g. "Attach file, then ask: ..."). */
+  prompt?: string;
   kind: 'chat' | 'agent' | 'shell' | 'config';
   agent?: string;
 }
@@ -22,6 +24,10 @@ export interface FAQItem {
   id: string;
   q: string;
   a: string;
+  /** Shown as a numbered list below the answer. */
+  steps?: string[];
+  /** Commands for the Mac, with a button to copy them. */
+  code?: string;
   tags: string[];
 }
 
@@ -123,8 +129,18 @@ export const GUIDE_ITEMS: GuideItem[] = [
       'For images, pick a vision-capable model (such as local qwen3.5:4b, Claude, or OpenAI).',
     ],
     examples: [
-      { label: 'Analyze an attached PDF or contract', kind: 'chat', text: 'Attach report.pdf, then ask: List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.' },
-      { label: 'Inspect an attached UI screenshot or architecture diagram', kind: 'chat', text: 'Attach screenshot.png, then ask: Explain every component shown in this diagram and highlight potential single points of failure.' },
+      {
+        label: 'Analyze an attached PDF or contract',
+        kind: 'chat',
+        text: 'Attach report.pdf, then ask: List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.',
+        prompt: 'List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.',
+      },
+      {
+        label: 'Inspect an attached UI screenshot or architecture diagram',
+        kind: 'chat',
+        text: 'Attach screenshot.png, then ask: Explain every component shown in this diagram and highlight potential single points of failure.',
+        prompt: 'Explain every component shown in this diagram and highlight potential single points of failure.',
+      },
     ],
   },
   {
@@ -139,7 +155,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
       'In the classic page top bar, click the ghost icon for a Temporary chat that is never saved to history.',
     ],
     examples: [
-      { label: 'Search past technical decisions', kind: 'chat', text: 'In the Chats search bar, type: postgres migration OR passkey' },
+      { label: 'Search past technical decisions', kind: 'config', text: 'In the Chats search bar, type: postgres migration OR passkey' },
     ],
   },
   {
@@ -183,7 +199,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     id: 'agents-read',
     category: 'agents',
     title: 'Read-only AI Agents (code-reviewer, security-auditor, debugger, architect, explorer, sql-reviewer, devops-reviewer)',
-    summary: 'Multi-step agents that explore your mounted workspace via sandboxed read-only tools (list_directory, read_file, search_files, search_content) with Ollama, OpenAI, or Claude.',
+    summary: 'Multi-step agents that explore a project folder you allow, via sandboxed read-only tools (list_directory, read_file, search_files, search_content) with Ollama, OpenAI, or Claude.',
     where: 'Agents tab (/app/agents), Classic Agents, or CLI (cmd/agent)',
     steps: [
       'Open the Agents tab, select a read-only role, and choose Ollama (local) or an OpenAI / Claude model.',
@@ -262,10 +278,11 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'tools',
     title: 'Post with Buffer, Space files, Projects, Plugins, Dot & Voice',
     summary: 'Publish pictures via Buffer OAuth, store reusable Space docs, organize chats into Projects with scoped instructions, track alerts in Dot, and dictate with Whisper.',
-    where: 'More tab → Classic sections (Plugins, Space, Projects, Dot, Logs)',
+    where: 'Space tab · More tab → Plugins, Projects, Dot, Logs',
     steps: [
       'Buffer: Open Plugins → Buffer → Connect (OAuth), then click any picture in a saved chat → Post to save as Draft or add to Queue. Models and agents can never post on your behalf.',
-      'Space: Upload documents you reuse across multiple chats (specs, style guides, reference tables).',
+      'Space → Project folders: allow the folders that agents may read or change.',
+      'Space → Documents: upload what you reuse across chats (specs, style guides, reference tables), then press Use in chat.',
       'Projects: Group related chats with project-specific instructions and Space files.',
       'Voice: With Whisper installed (host/engines.sh voice), click the microphone in the classic composer to transcribe locally, or use Read Aloud on replies.',
     ],
@@ -284,7 +301,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
       'Security: Enable TOTP authenticator app and/or Passkeys (Touch ID / Face ID / security key) in Settings → Security, and save your 10 one-time recovery codes.',
       'Mac Dock install: Open http://localhost:5210/app/ in Safari (File → Add to Dock) or Chrome (install icon in address bar).',
       'iPhone at home (private LAN HTTPS): run bash host/https.sh && ./.start.sh --build, AirDrop secrets/tls/ca.crt to iPhone, trust it in Certificate Trust Settings, then Share → Add to Home Screen.',
-      'iPhone anywhere: configure a Cloudflare Tunnel + Cloudflare Access policy, then run bash host/tunnel.sh https://chat.example.com && ./.start.sh --build.',
+      'iPhone anywhere: protect an address with Cloudflare Access, make a Cloudflare Tunnel, then run host/tunnel.sh. The FAQ “How do I reach the app from my iPhone anywhere” below has every step.',
       'Railway (no GPU): deploy with DATABASE_URL, REDIS_URL, ANTHROPIC_API_KEY or OPENAI_API_KEY, SETUP_TOKEN, and DATA_KEY.',
     ],
     examples: [
@@ -318,8 +335,8 @@ export const FAQ_ITEMS: FAQItem[] = [
   {
     id: 'agent-approval',
     q: 'Why does an agent pause and ask for my approval?',
-    a: 'By design, read-only workspace tools run automatically inside a network-less sandbox, while every file write (write_file) and external web request (web.fetch) requires your explicit confirmation bound to the exact tool arguments and step digest. While paused, the GPU lane is released immediately so other chats stay fast.',
-    tags: ['agents', 'approval', 'security', 'hitl'],
+    a: 'Reading inside a folder that you allowed needs no further question. Every change to a file and every web request does: you see the exact file and its new content, or the address, and nothing happens until you press Approve. While it waits, your other chats can use the model.',
+    tags: ['agents', 'approval', 'permission', 'security', 'hitl'],
   },
   {
     id: 'what-is-tainted',
@@ -328,10 +345,44 @@ export const FAQ_ITEMS: FAQItem[] = [
     tags: ['tainted', 'security', 'prompt injection', 'agents'],
   },
   {
+    id: 'agents-folder',
+    q: 'How do I let agents review or change code in my existing projects?',
+    a: 'Permission has two steps. On the Mac you choose the folder that holds your projects; the app cannot see anything outside it. In the app you then allow single project folders, for reading or for changes.',
+    steps: [
+      'On the Mac, open Terminal in the EminentAI folder and run the commands below. A folder window opens: pick the folder with your projects, for example Documents/GitHub.',
+      'If macOS asks whether Docker may access the folder, allow it.',
+      'In the app, open Space → Project folders → Add folder, and open the project.',
+      'Choose Read only for reviews and questions, or Read and change for writing code, and press Allow.',
+      'Open Agents, pick the project folder and a role such as code-reviewer or engineer, and describe the goal.',
+    ],
+    code: 'bash host/workspace.sh\n./.start.sh',
+    tags: ['agents', 'space', 'folder', 'directory', 'permission', 'access', 'code review', 'workspace', 'project'],
+  },
+  {
     id: 'agents-not-enabled',
-    q: 'Why do I see "Workspace runner is not active" on the Agents screen?',
-    a: 'Workspace agents run inside the isolated workspace-runner container (profile: workspace). On your Mac, start with ./.start.sh (without --no-profiles). On hosted cloud servers like Railway, there is no mounted local repo, so use Chat slash commands (/code-review, /security-review, etc.) or run go run ./cmd/agent locally with your API key.',
-    tags: ['agents', 'workspace-runner', 'railway', 'error'],
+    q: 'Why does it say “Agents cannot reach your project folders”?',
+    a: 'The folder service on the Mac is not running, or macOS does not let it read. Most often the folder with your projects was moved or renamed, so the app still looks in the old place. Choose it again and restart. host/doctor.sh names the problem if that does not help. On a server such as Railway there are no project folders: use /code-review in a chat instead.',
+    code: 'bash host/workspace.sh\n./.start.sh\nbash host/doctor.sh',
+    tags: ['agents', 'workspace-runner', 'folder', 'offline', 'railway', 'error'],
+  },
+  {
+    id: 'folder-macos-permission',
+    q: 'macOS does not let the app read my folder. Where is that setting?',
+    a: 'Documents, Desktop, Downloads and iCloud Drive are protected by macOS, and Docker needs permission for them.',
+    steps: [
+      'Open System Settings → Privacy & Security → Files and Folders.',
+      'Find Docker and turn on the folder that holds your projects.',
+      'Restart Docker Desktop, then run ./.start.sh again.',
+      'If a file is only in iCloud, right-click the project in Finder and choose Keep Downloaded.',
+    ],
+    code: 'bash host/workspace.sh check',
+    tags: ['macos', 'privacy', 'permission', 'docker', 'icloud', 'documents', 'folder', 'access'],
+  },
+  {
+    id: 'folder-safety',
+    q: 'What can an agent see, and how do I take a permission back?',
+    a: 'Only the folder that you picked for the run. Agents never open files with passwords and keys, such as .env, and they cannot run commands or use the network from there. Remove a folder in Space → Project folders, or set it to Read only, and it applies at once, also to an agent that is running. Only the admin account, normally the first one, can allow folders, because the files belong to the owner of the Mac. With a cloud model, the parts that an agent reads are sent to that provider.',
+    tags: ['agents', 'folder', 'permission', 'remove', 'revoke', 'admin', 'security', 'privacy'],
   },
   {
     id: 'cost-controls',
@@ -342,8 +393,79 @@ export const FAQ_ITEMS: FAQItem[] = [
   {
     id: 'pwa-vs-classic',
     q: 'What is the difference between /app/ (the PWA) and / (the Classic page)?',
-    a: 'Both share the same account, chats, models, and Go backend. /app/ is the installable React/TypeScript PWA built for iPhone Home Screen and Mac Dock with native Chat, Streaming, Attachments, Search, Sharing, Agents, and this Guide. Create (images/GIFs/video), Space, Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a one-tap "Back to the app" button.',
+    a: 'Both share the same account, chats, models, and Go backend. /app/ is the installable React/TypeScript PWA built for iPhone Home Screen and Mac Dock with native Chat, Streaming, Attachments, Search, Sharing, Agents, Space, and this Guide. Create (images/GIFs/video), Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a one-tap "Back to the app" button.',
     tags: ['pwa', 'classic', 'app', 'iphone'],
+  },
+  {
+    id: 'iphone-options',
+    q: 'How can I use the app on my iPhone?',
+    a: 'There are two ways, and you can use both. At home, host/https.sh gives the app a private address on your Wi-Fi, and only your devices can read the traffic. Anywhere else, a Cloudflare Tunnel gives it an address on the internet; that needs a Cloudflare account and a domain. The Mac has to be awake and running the app in both cases, because the models, chats and files stay on it.',
+    tags: ['iphone', 'phone', 'mobile', 'tunnel', 'cloudflare', 'wifi', 'https', 'remote'],
+  },
+  {
+    id: 'tunnel-setup',
+    q: 'How do I reach the app from my iPhone anywhere, with a Cloudflare Tunnel?',
+    a: 'You need a Cloudflare account and a domain that Cloudflare manages. Replace chat.example.com with your own address. Do the steps in this order, so that the sign-in page is never open to strangers.',
+    steps: [
+      'In the Cloudflare dashboard, open Zero Trust → Access controls → Applications → Create new application → Self-hosted and private. Add the public hostname chat.example.com and an Allow policy that includes only your own email address.',
+      'Go to Networking → Tunnels → Create Tunnel and give it a name. Cloudflare shows an install command. Copy it, but do not run it: the app brings its own connector.',
+      'On the Mac, open Terminal in the EminentAI folder and run the commands below. Paste the install command when the script asks. It keeps only the token, and does not show it.',
+      'Back in Cloudflare, continue when the tunnel is connected. Then open the tunnel → Routes → Add route → Published application. Enter chat.example.com and the service URL http://gateway:8080. Add nothing else to this tunnel.',
+      'On the iPhone, open https://chat.example.com/app/ in Safari, pass the Cloudflare check and sign in with your EminentAI account.',
+      'Tap Share → Add to Home Screen, keep Open as Web App on, and tap Add.',
+      'Turn on two-step verification in Settings → Security, because this address is on the internet.',
+    ],
+    code: 'bash host/tunnel.sh https://chat.example.com\n./.start.sh --build',
+    tags: ['iphone', 'phone', 'tunnel', 'cloudflare', 'remote', 'internet', 'domain', 'access', 'zero trust', 'home screen'],
+  },
+  {
+    id: 'tunnel-domain',
+    q: 'Do I need my own domain for the tunnel? Can I use a free trycloudflare.com address?',
+    a: 'You need a domain on Cloudflare, bought there or moved to its name servers. Quick tunnels on trycloudflare.com do not work here: they do not carry Server-Sent Events, which deliver a reply while it is written, and Cloudflare means them for testing only. Use one level below the domain, such as chat.example.com. An address like chat.home.example.com needs an extra certificate. Without a domain, use the address on your own Wi-Fi.',
+    tags: ['tunnel', 'cloudflare', 'domain', 'quick tunnel', 'trycloudflare', 'free'],
+  },
+  {
+    id: 'tunnel-safety',
+    q: 'Is the tunnel safe, and can Cloudflare read my chats?',
+    a: 'No port is opened on your router, and with an Access policy only your own email address gets as far as the sign-in page. New accounts also need the SETUP_TOKEN from .env on the Mac. But Cloudflare decrypts the traffic on the way, so it could read your chats, and the project files that an agent shows you. If that must not happen, use the address on your own Wi-Fi only. Anyone with the tunnel token can connect in place of your Mac, so never share it.',
+    tags: ['tunnel', 'cloudflare', 'security', 'privacy', 'access', 'token', 'setup_token'],
+  },
+  {
+    id: 'tunnel-code',
+    q: 'Cloudflare asks for a code or a login, but no email arrives. What now?',
+    a: 'Cloudflare says that a code was sent even when the address is not allowed, so first compare it with the Allow policy, letter by letter. New Cloudflare accounts may also not offer codes by email until you add that way to sign in. A code works for 10 minutes.',
+    steps: [
+      'In Zero Trust, open Access controls → Applications, and check the email address in the Allow policy.',
+      'Open Integrations → Identity providers → Add new identity provider → One-time PIN.',
+      'Ask for a new code and look in the spam folder.',
+    ],
+    tags: ['tunnel', 'cloudflare', 'access', 'pin', 'code', 'email', 'login'],
+  },
+  {
+    id: 'tunnel-errors',
+    q: 'What do error 1033, error 502 or “host not allowed” mean on my tunnel address?',
+    a: 'Error 1033: the Mac is not connected. Wake it, start the app with ./.start.sh and look at the status under Networking → Tunnels; some networks block the outgoing port 7844. Error 502: the tunnel works but does not find the app, so the service URL must be exactly http://gateway:8080. “Host not allowed”: the address in Cloudflare and the one you gave to host/tunnel.sh differ; run the script again with the right one. The log of the connector says more, for example when the token is not valid.',
+    code: 'docker compose -f compose.yaml -f compose.tunnel.yaml logs cloudflared',
+    tags: ['tunnel', 'cloudflare', 'error', '1033', '502', '7844', 'host not allowed', 'troubleshooting'],
+  },
+  {
+    id: 'tunnel-session',
+    q: 'The app on my iPhone suddenly says that the Mac cannot be reached. Why?',
+    a: 'Either the Mac sleeps, or your Cloudflare Access session has ended; it lasts 24 hours unless you change it. Close the app, open it again and pass the check. To be asked less often, choose a longer Session Duration in the Access application, up to one month. To keep the Mac awake while it is plugged in, open System Settings → Battery → Options and prevent automatic sleeping when the display is off.',
+    tags: ['tunnel', 'iphone', 'offline', 'sleep', 'session', 'access', 'cloudflare'],
+  },
+  {
+    id: 'tunnel-passkey',
+    q: 'Do my account, passkey and agents work through the tunnel?',
+    a: 'Your account, chats and allowed project folders are the same everywhere, and you can approve an agent’s changes from the phone. You sign in once for each address, and a passkey works only on the address where you made it, so add another one on the phone. Links in password reset emails lead to localhost: open them on the Mac.',
+    tags: ['tunnel', 'iphone', 'passkey', 'agents', 'account', 'sign in'],
+  },
+  {
+    id: 'tunnel-off',
+    q: 'How do I turn the tunnel off again?',
+    a: 'Run the command below. It stops the connector and deletes the token from the Mac. Then delete the tunnel in the Cloudflare dashboard, which makes the token worthless. Your chats are not affected.',
+    code: 'bash host/tunnel.sh off',
+    tags: ['tunnel', 'cloudflare', 'stop', 'disable', 'remove'],
   },
   {
     id: 'pwa-offline',

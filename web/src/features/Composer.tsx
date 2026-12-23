@@ -37,7 +37,13 @@ export function Composer({ onSend }: { onSend(): void }) {
     return () => seen.disconnect();
   }, []);
   // A phone would open the keyboard over the chat.
-  useEffect(() => { if (matchMedia('(min-width: 861px)').matches) box.current?.focus(); }, []);
+  useEffect(() => {
+    if (matchMedia('(min-width: 861px)').matches && box.current) {
+      box.current.focus();
+      const len = box.current.value.length;
+      box.current.setSelectionRange(len, len);
+    }
+  }, []);
 
   const typed = /^\/([a-z-]*)$/i.exec(draft)?.[1]?.toLowerCase();
   const commands = typed === undefined || closed ? [] : [...skills.map((k) => ({ id: k.id, hint: k.hint })), ...MEDIA].filter((c) => c.id.includes(typed))

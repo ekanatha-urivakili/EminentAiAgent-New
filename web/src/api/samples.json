@@ -154,42 +154,42 @@
   },
   "conversation": {
     "conversation": {
-      "active_branch_id": "01a2a3c1-e04f-782d-9ef3-ff0e1c588ca9",
+      "active_branch_id": "01a2a3df-056a-7d67-9266-5de1bfcc2541",
       "archived": false,
-      "created_at": "2026-12-23T16:35:21.807559Z",
+      "created_at": "2026-12-23T17:07:11.85093Z",
       "generating": false,
-      "id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
+      "id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
       "pinned_at": null,
       "title": "hello sample",
-      "updated_at": "2026-12-23T16:35:21.830179Z",
-      "user_id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb"
+      "updated_at": "2026-12-23T17:07:11.957353Z",
+      "user_id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b"
     }
   },
   "conversations": {
     "conversations": [
       {
-        "active_branch_id": "01a2a3c1-e04f-782d-9ef3-ff0e1c588ca9",
+        "active_branch_id": "01a2a3df-056a-7d67-9266-5de1bfcc2541",
         "archived": false,
-        "created_at": "2026-12-23T16:35:21.807559Z",
+        "created_at": "2026-12-23T17:07:11.85093Z",
         "generating": false,
-        "id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
+        "id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
         "pinned_at": null,
         "title": "hello sample",
-        "updated_at": "2026-12-23T16:35:21.830179Z",
-        "user_id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb"
+        "updated_at": "2026-12-23T17:07:11.957353Z",
+        "user_id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b"
       }
     ]
   },
   "file": {
     "bytes": 5,
-    "id": "01a2a3c1-e051-7450-90bf-63a30df2bda4",
+    "id": "01a2a3df-0571-7c37-8764-9a5098440510",
     "name": "notes.txt",
     "truncated": false
   },
   "me": {
-    "created_at": "2026-12-23T16:35:21.80366Z",
+    "created_at": "2026-12-23T17:07:11.838894Z",
     "email": "alice@x.io",
-    "id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb",
+    "id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b",
     "is_admin": true
   },
   "models": {
@@ -233,9 +233,9 @@
     "results": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
-        "created_at": "2026-12-23T16:35:21.810247Z",
-        "id": "01a2a3c1-e053-7750-8628-790c4412df3b",
+        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
+        "created_at": "2026-12-23T17:07:11.864815Z",
+        "id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
         "role": "user",
         "status": "complete"
       }
@@ -309,54 +309,73 @@
       }
     ]
   },
+  "spaceFiles": {
+    "files": [
+      {
+        "bytes": 5,
+        "created_at": "2026-12-23T17:07:11.864047Z",
+        "id": "01a2a3df-0577-7c58-adf2-4124c1a698af",
+        "kind": "space",
+        "media_type": "text/plain",
+        "name": "space.txt"
+      }
+    ]
+  },
   "started": {
-    "events_url": "/api/generations/01a2a3c1-e057-7314-b408-9c0ee4dff82a/events",
-    "id": "01a2a3c1-e057-7314-b408-9c0ee4dff82a",
+    "events_url": "/api/generations/01a2a3df-05b5-7e36-aeb7-65c818a475da/events",
+    "id": "01a2a3df-05b5-7e36-aeb7-65c818a475da",
     "revision": 2,
     "route": {
       "intent": "general",
       "route_source": "default"
     },
     "title": "hello sample",
-    "user_message_id": "01a2a3c1-e053-7750-8628-790c4412df3b"
+    "user_message_id": "01a2a3df-0581-7ca1-923d-5369ff2751c3"
   },
   "thread": {
     "messages": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
-        "created_at": "2026-12-23T16:35:21.810247Z",
+        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
+        "created_at": "2026-12-23T17:07:11.864815Z",
         "files": [
           {
             "bytes": 5,
-            "id": "01a2a3c1-e051-7450-90bf-63a30df2bda4",
+            "id": "01a2a3df-0571-7c37-8764-9a5098440510",
             "name": "notes.txt"
           }
         ],
-        "id": "01a2a3c1-e053-7750-8628-790c4412df3b",
+        "id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
         "role": "user",
         "status": "complete"
       },
       {
         "content": "reply 2",
-        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
-        "created_at": "2026-12-23T16:35:21.830179Z",
+        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
+        "created_at": "2026-12-23T17:07:11.957353Z",
         "feedback": 1,
-        "id": "01a2a3c1-e066-7e18-841c-5c9f22afeaac",
+        "id": "01a2a3df-05d6-7196-8e65-82b8306c7872",
         "intent": "general",
         "model": "qwen3.5:4b",
         "output_tokens": 3,
-        "parent_id": "01a2a3c1-e053-7750-8628-790c4412df3b",
+        "parent_id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
         "role": "assistant",
         "route_source": "default",
         "siblings": [
-          "01a2a3c1-e05a-7888-882d-81efef763193",
-          "01a2a3c1-e066-7e18-841c-5c9f22afeaac"
+          "01a2a3df-05c1-71b1-b85e-f496d7bd6a05",
+          "01a2a3df-05d6-7196-8e65-82b8306c7872"
         ],
         "status": "complete",
         "thinking": "hmm"
       }
     ],
     "revision": 5
+  },
+  "workspace": {
+    "can_manage": true,
+    "detail": "",
+    "folders": [],
+    "root": "",
+    "status": "off"
   }
 }

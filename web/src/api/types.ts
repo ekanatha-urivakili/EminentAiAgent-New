@@ -49,11 +49,22 @@ export interface PendingApproval {
 }
 
 export interface AgentRun {
-  id: string; agent: string; model: string; goal: string; created_at: string;
+  id: string; agent: string; model: string; folder?: string; goal: string; created_at: string;
   state: 'thinking' | 'awaiting_approval' | 'executing' | 'done' | 'halted';
   tainted: boolean; final_answer?: string; halt_reason?: string;
   pending_approval?: PendingApproval; steps: AgentStep[];
 }
+
+/** What agents may do in a folder: read it, or also propose changes that a person approves. */
+export type FolderAccess = 'read' | 'write';
+export interface Folder { id: string; path: string; name: string; access: string; created_at: string }
+export interface Workspace {
+  status: string; // ready, offline (the runner does not answer) or off (a server without project folders)
+  detail: string; root: string; can_manage: boolean; folders: Folder[];
+}
+export interface FolderList { path: string; folders: string[]; truncated: boolean }
+
+export interface SpaceFile { id: string; name: string; media_type: string; bytes: number; created_at: string }
 
 /** What did not fit into the context of the model. */
 export interface Fit {

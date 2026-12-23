@@ -26,9 +26,13 @@ curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/health" && echo "" || echo 
 echo "5. Checking Native Ollama (127.0.0.1:11434)..."
 curl -fsS --max-time 2 http://127.0.0.1:11434/api/version && echo "" || echo "  [WARN] Native Ollama not reachable on 127.0.0.1:11434"
 
-echo "6. Checking WORKSPACE_ROOT..."
-ROOT="$(sed -n 's/^WORKSPACE_ROOT=//p' .env 2>/dev/null || true)"
-if [ -d "${ROOT:-.}" ]; then echo "  [OK] ${ROOT:-.}"; else echo "  [WARN] ${ROOT} does not exist; agents cannot start"; fi
+echo "6. Checking the project folder..."
+bash host/workspace.sh check || true
+if [ -n "$(docker compose --profile workspace ps --status running -q workspace-runner 2>/dev/null)" ]; then
+  echo "  [OK] The folder service is running"
+else
+  echo "  [WARN] The folder service is not running, so agents cannot start. Run ./.start.sh"
+fi
 
 echo "7. Checking images and voice input..."
 HOME_DIR="${ENGINE_HOME:-$HOME/Library/Application Support/EminentAI}"
