@@ -1,0 +1,25 @@
+// Answers like Ollama, without a model. What the message says decides how the reply goes.
+import { createServer } from 'node:http';
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+createServer(async (req, res) => {
+  let raw = '';
+  for await (const part of req) raw += part;
+  const json = (v) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(v)); };
+  if (req.url === '/api/version') return json({ version: '0.0.0-fake' });
+  if (req.url === '/api/tags') return json({ models: [{ name: 'fake:1b', capabilities: ['completion', 'thinking', 'vision'] }, { name: 'other:1b', capabilities: ['completion'] }] });
+  if (req.url === '/api/ps') return json({ models: [{ name: 'fake:1b', context_length: 8192 }] });
+  if (req.url === '/api/show') return json({ capabilities: ['completion', 'thinking', 'vision'], model_info: {} });
+  if (req.url !== '/api/chat') return json({});
+  const body = JSON.parse(raw);
+  const asked = body.messages?.at(-1)?.content ?? '';
+  const line = (message, more = {}) => res.write(JSON.stringify({ model: body.model, message: { role: 'assistant', content: '', ...message }, done: false, ...more }) + '\n');
+  if (!body.stream) return json({ model: body.model, message: { role: 'assistant', content: 'Fake title' }, done: true });
+  const slow = /slow/.test(asked);
+  const text = /markup/.test(asked) ? 'Before <img src=x onerror="document.title=\'hacked\'"> and [link](javascript:alert`1`) after'
+    : /long|slow/.test(asked) ? Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n') : `Reply from **${body.model}** with \`code\`.`;
+  if (body.think) line({ thinking: 'Let me think.' });
+  for (const word of text.split(/(?<= |\n)/)) { line({ content: word }); if (slow) await pause(40); if (res.destroyed) return; }
+  line({}, { done: true, done_reason: 'stop', eval_count: 12, total_duration: 5e8 });
+  res.end();
+}).listen(11434);

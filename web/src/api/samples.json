@@ -1,0 +1,209 @@
+{
+  "conversation": {
+    "conversation": {
+      "active_branch_id": "01a2a3a0-bac1-7c0a-9526-c15081e12007",
+      "archived": false,
+      "created_at": "2026-12-23T15:59:09.505843Z",
+      "generating": false,
+      "id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+      "pinned_at": null,
+      "title": "hello sample",
+      "updated_at": "2026-12-23T15:59:09.5441Z",
+      "user_id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc"
+    }
+  },
+  "conversations": {
+    "conversations": [
+      {
+        "active_branch_id": "01a2a3a0-bac1-7c0a-9526-c15081e12007",
+        "archived": false,
+        "created_at": "2026-12-23T15:59:09.505843Z",
+        "generating": false,
+        "id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+        "pinned_at": null,
+        "title": "hello sample",
+        "updated_at": "2026-12-23T15:59:09.5441Z",
+        "user_id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc"
+      }
+    ]
+  },
+  "file": {
+    "bytes": 5,
+    "id": "01a2a3a0-bac5-712e-add5-bf2fcdc865dd",
+    "name": "notes.txt",
+    "truncated": false
+  },
+  "me": {
+    "created_at": "2026-12-23T15:59:09.498973Z",
+    "email": "alice@x.io",
+    "id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc",
+    "is_admin": true
+  },
+  "models": {
+    "default": "qwen3.5:4b",
+    "image_models": [],
+    "images": false,
+    "installed": [
+      {
+        "capabilities": [
+          "completion"
+        ],
+        "name": "blind"
+      },
+      {
+        "capabilities": [
+          "completion",
+          "vision",
+          "thinking"
+        ],
+        "name": "full"
+      }
+    ],
+    "models": [
+      "qwen3.5:4b",
+      "blind",
+      "full"
+    ],
+    "photo_edit": {
+      "except": "\\b(?:add(?:ing)? up|sum|totals?|tables?|lists?|summary|summari[sz]e|captions?|titles?|descriptions?|describe|explain|tell me|why|text|words?|sentences?|paragraphs?|translat\\w*|english|numbers?|prices?|amounts?|columns?|rows?|steps?|notes?|comments?|e-?mail|post|story|poem|recipe|formula|equation|code|json|csv|html|css|sql|markdown|latex|python|golang|javascript|typescript|functions?|loops?|variables?|methods?|class|query|bugs?|errors?|tests?|shorter|longer|simpler|clearer|faster)\\b",
+      "match": "^\\s*(?:(?:please|pls|kindly|hi|hey|ok|okay|now|then|and|also|just|(?:can|could|would|will) (?:you|u)|i (?:want|need) (?:you )?to|i(?:['’]d| would) like (?:you )?to|help me(?: to)?|try to)[\\s,]+)*(?:(?:add|adding|put|remove|erase|replace|swap|blur|sharpen|brighten|darken|lighten|colou?ri[sz]e|recolou?r|retouch|restore|enhance|edit|modify)\\s+\\S|(?:change|make|turn|convert|transform|give|dress|paint|colou?r)\\s+(?:the|this|that|it|her|him|them|his|their|its|my|everyone|everything)\\b)"
+    },
+    "style_match": "\\b(?:(?:this|that|the same|the attached|a matching|a similar|its|their)(?:\\s+[a-z-]+){0,2}?\\s+(?:style|theme|look|aesthetic|vibe)|(?:style|theme|look|aesthetic|vibe)\\s+(?:of|from|in|as)\\s+(?:the|this|that|these|those|my)(?:\\s+[a-z-]+){0,2}?\\s+(?:images?|pictures?|photos?|examples?|references?|attachments?|screenshots?|posts?|slides?))\\b",
+    "video": false,
+    "voice": false
+  },
+  "notifications": {
+    "notifications": [],
+    "unread": 0
+  },
+  "search": {
+    "results": [
+      {
+        "content": "hello sample",
+        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+        "created_at": "2026-12-23T15:59:09.510588Z",
+        "id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "role": "user",
+        "status": "complete"
+      }
+    ]
+  },
+  "share": {
+    "created_at": "0001-01-01T00:00:00Z",
+    "shared": false
+  },
+  "skills": {
+    "skills": [
+      {
+        "hint": "Find bugs, risks and unclear code",
+        "id": "code-review",
+        "input": "paste code or a diff",
+        "name": "Code review"
+      },
+      {
+        "hint": "Look for exploitable weaknesses",
+        "id": "security-review",
+        "input": "paste code or a config",
+        "name": "Security review"
+      },
+      {
+        "hint": "Find the cause of an error",
+        "id": "debug",
+        "input": "paste the error and the code",
+        "name": "Debug"
+      },
+      {
+        "hint": "Tests for the code you paste",
+        "id": "write-tests",
+        "input": "paste a function",
+        "name": "Write tests"
+      },
+      {
+        "hint": "What it does, step by step",
+        "id": "explain-code",
+        "input": "paste code",
+        "name": "Explain code"
+      },
+      {
+        "hint": "Simpler code, same behavior",
+        "id": "refactor",
+        "input": "paste code",
+        "name": "Refactor"
+      },
+      {
+        "hint": "The key points of a text or file",
+        "id": "summarize",
+        "input": "paste text or attach a file",
+        "name": "Summarize"
+      },
+      {
+        "hint": "Clearer and shorter, same meaning",
+        "id": "rewrite",
+        "input": "paste text",
+        "name": "Improve writing"
+      },
+      {
+        "hint": "Into the language you name",
+        "id": "translate",
+        "input": "language: text",
+        "name": "Translate"
+      },
+      {
+        "hint": "Break a goal into steps",
+        "id": "plan",
+        "input": "describe the goal",
+        "name": "Plan"
+      }
+    ]
+  },
+  "started": {
+    "events_url": "/api/generations/01a2a3a0-bad2-759a-bba3-a3139dc39ddf/events",
+    "id": "01a2a3a0-bad2-759a-bba3-a3139dc39ddf",
+    "revision": 2,
+    "route": {
+      "intent": "general",
+      "route_source": "default"
+    },
+    "title": "hello sample",
+    "user_message_id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39"
+  },
+  "thread": {
+    "messages": [
+      {
+        "content": "hello sample",
+        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+        "created_at": "2026-12-23T15:59:09.510588Z",
+        "files": [
+          {
+            "bytes": 5,
+            "id": "01a2a3a0-bac5-712e-add5-bf2fcdc865dd",
+            "name": "notes.txt"
+          }
+        ],
+        "id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "role": "user",
+        "status": "complete"
+      },
+      {
+        "content": "reply 2",
+        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+        "created_at": "2026-12-23T15:59:09.5441Z",
+        "feedback": 1,
+        "id": "01a2a3a0-bae9-781a-adcb-9dfbf056cb32",
+        "intent": "general",
+        "model": "qwen3.5:4b",
+        "output_tokens": 3,
+        "parent_id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "role": "assistant",
+        "route_source": "default",
+        "siblings": [
+          "01a2a3a0-bad7-77e3-851e-17724fd4feda",
+          "01a2a3a0-bae9-781a-adcb-9dfbf056cb32"
+        ],
+        "status": "complete",
+        "thinking": "hmm"
+      }
+    ],
+    "revision": 5
+  }
+}

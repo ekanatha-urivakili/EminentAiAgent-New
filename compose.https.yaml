@@ -1,0 +1,20 @@
+# The gateway's own https address, for phones on the same network. Set up by host/https.sh, and added by
+# ./.start.sh when LAN_URL is set in .env. By hand:
+#   docker compose -f compose.yaml -f compose.https.yaml up -d
+# Unlike every other port, this one can be reached from the network. LAN_BIND=127.0.0.1 closes it again.
+services:
+  gateway:
+    ports:
+      - "${LAN_BIND:-0.0.0.0}:${HTTPS_PORT:-5443}:8443"
+    environment:
+      TLS_CERT_FILE: "/run/secrets/tls_cert"
+      TLS_KEY_FILE: "/run/secrets/tls_key"
+    labels: # another certificate makes a new container, or the old one would stay in use
+      eai.certificate: "${TLS_CERT_ID:-}"
+    secrets:
+      - tls_cert
+      - tls_key
+
+secrets: # not the key of the certificate authority, which stays on the Mac
+  tls_cert: { file: ./secrets/tls/server.crt }
+  tls_key: { file: ./secrets/tls/server.key }

@@ -67,9 +67,10 @@ func (s *Server) allowRate(w http.ResponseWriter, r *http.Request, key string, l
 }
 
 // clientIP drops the ephemeral port: keying on RemoteAddr gives every connection a fresh limit. Behind a
-// proxy every request has the proxy's address, so the header that the proxy sets is used instead.
+// proxy every request has the proxy's address, so the header that the proxy sets is used instead. Nothing
+// sits in front of the gateway's own https address, so there the header is only what the caller made up.
 func (s *Server) clientIP(r *http.Request) string {
-	if s.cfg.ClientIPHeader != "" {
+	if s.cfg.ClientIPHeader != "" && r.TLS == nil {
 		if ip := net.ParseIP(strings.TrimSpace(r.Header.Get(s.cfg.ClientIPHeader))); ip != nil {
 			return ip.String()
 		}
@@ -96,13 +97,21 @@ func (s *Server) audit(ctx context.Context, ev store.AuditEvent) {
 	}
 }
 
-func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+// overHTTPS tells whether the browser reached this address over https. A proxy or tunnel ends https before
+// the gateway, so the configured addresses count too. Safari drops Secure cookies on http://localhost,
+// which is why one setting for all addresses is not enough.
+func (s *Server) overHTTPS(r *http.Request) bool {
+	_, listed := s.origins["https://"+strings.ToLower(r.Host)]
+	return r.TLS != nil || listed || strings.HasPrefix(s.cfg.PublicURL, "https://")
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   strings.HasPrefix(s.cfg.PublicURL, "https://"),
+		Secure:   s.overHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 	})
@@ -214,7 +223,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
-	s.setSessionCookie(w, "", time.Unix(0, 0))
+	s.setSessionCookie(w, r, "", time.Unix(0, 0))
 	if s.db != nil {
 		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
 			if err := s.db.RevokeSession(r.Context(), auth.HashToken(c.Value)); err != nil {

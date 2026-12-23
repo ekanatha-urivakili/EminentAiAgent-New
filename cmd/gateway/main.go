@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -137,6 +138,18 @@ func main() {
 		IdleTimeout:       90 * time.Second,
 	}
 
+	servers := []*http.Server{srv}
+	if cfg.TLSCertFile != "" {
+		servers = append(servers, &http.Server{
+			Addr:              cfg.TLSAddr,
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       90 * time.Second,
+			TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+			ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug), // every phone without the certificate would log a line
+		})
+	}
+
 	// Ending active work closes the SSE streams. Otherwise Shutdown would wait on them until it times out.
 	srv.RegisterOnShutdown(func() {
 		mgr.Shutdown()
@@ -148,13 +161,21 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	go func() {
-		logger.Info("gateway_starting", "addr", cfg.Addr, "default_model", cfg.DefaultModel)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("gateway_listen_failed", "error", err)
-			os.Exit(1)
-		}
-	}()
+	for _, server := range servers {
+		go func() {
+			logger.Info("gateway_starting", "addr", server.Addr, "https", server != srv, "default_model", cfg.DefaultModel)
+			var err error
+			if server == srv {
+				err = server.ListenAndServe()
+			} else {
+				err = server.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("gateway_listen_failed", "addr", server.Addr, "error", err)
+				os.Exit(1)
+			}
+		}()
+	}
 
 	go func() { _, _ = models.ListModels(ctx) }() // fills the cache, so that the first chat does not wait for it
 	if db != nil {
@@ -165,7 +186,15 @@ func main() {
 	logger.Info("gateway_shutting_down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	shutdownErr := srv.Shutdown(shutdownCtx)
+	// Together, because each waits for its own open connections and they share the ten seconds.
+	stopped := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() { stopped <- server.Shutdown(shutdownCtx) }()
+	}
+	var shutdownErr error
+	for range servers {
+		shutdownErr = errors.Join(shutdownErr, <-stopped)
+	}
 	// Replies nobody was watching are still being saved, and the database closes after this.
 	if err := mgr.Drain(shutdownCtx); err != nil {
 		logger.Error("generation_drain_error", "error", err)

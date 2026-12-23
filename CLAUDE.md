@@ -6,7 +6,7 @@ then also runs on Railway: see `docs/railway.md`.
 
 ## Docs that describe the target, not the code
 
-- `ARCHITECTURE.md` is the plan. Not built: Eino, the MCP SDK, React/Vite, Tauri, `golang-migrate`, the importer.
+- `ARCHITECTURE.md` is the plan. Not built: Eino, the MCP SDK, Tauri, `golang-migrate`, the importer.
   Check `go.mod` and the code before relying on it. When you depart from it on purpose, update it in the same change.
 - `sqlc.yaml` exists, but nothing is generated. Queries are hand-written pgx in `internal/store`.
 - `.agents/skills/go-ai-agent-architect/SKILL.md` holds the security and grounding standards. Read it before work on
@@ -59,21 +59,35 @@ docker rm -f eai-test-pg && docker network rm eai-test
   Keep its addresses fixed in code. Test with `internal/buffer/buffertest`, never with a real account.
 - Text from files, the web or tools reaches a prompt only through `guardrails.WrapUntrusted*`.
 - Model output is untrusted too: decode it with `guardrails.DecodeStrictJSON`, and never build a shell command from it.
+- The gateway can have an address on the network (`host/https.sh`) or the internet (`host/tunnel.sh`). Never put the key of the
+  certificate authority or the tunnel token in a log, an argument or another container, and run neither script for the user.
 - Parse uploaded binary formats only in `doc-runner`, which has no network, secrets or mounts. Not in the gateway, and not
   in `workspace-runner`, which can write to the user's project.
 - Agent tool limits are enforced in Go (`internal/agents/toolbox.go`, `internal/policy`), never only in a prompt.
 - Every query for user data filters by `user_id`. Another user's row is a 404, not a 403.
 - Never log prompts, replies, file contents or secrets, including inside wrapped errors.
 
-## Web page
+## Web pages
 
-`internal/httpapi/ui.html` is the whole front end: no build step and no packages, embedded in the gateway, so rebuild to
+There are two until `docs/pwa-plan.md` step 6. New features go into the new app; the classic page gets fixes.
+
+`web/` is the new app at `/app/`: React, Vite, TypeScript. `internal/webui` serves it with a policy without inline scripts or
+styles. Ask before adding an npm package, and pin exact versions. The service worker (`src/sw.ts`) caches only the files of the
+build, never `/api/*`. `src/api/samples.json` holds real replies that both a Go test and a TypeScript test check; after an API
+change, record it again with `UPDATE_SAMPLES=1` and the Go test `TestWebApp`. Node is not installed on the host either:
+
+```bash
+docker run --rm -v "$PWD/web":/web -w /web node:22-bookworm sh -c 'npm ci --ignore-scripts && npm test && npm run build'
+bash web/e2e/run.sh   # disposable stack, fake model, WebKit and Chromium; not next to `go test -race`
+```
+
+`internal/httpapi/ui.html` is the classic page: no build step and no packages, embedded in the gateway, so rebuild to
 see a change. Keep exactly one inline `<script>` and no `onclick=` attributes; the content security policy blocks others.
 Insert model or user text with `textContent` or the existing `h()` and `renderMarkdown()`, never `innerHTML`.
 
 ## Done means
 
-- The command above passes, with a regression test for each bug fixed.
+- The Go command above passes, and the two web commands if `web/` or the API changed, with a regression test for each bug fixed.
 - A change to prompts or documents was also tried with the real model (`qwen3.5:4b`) in the separate stack. The fake
   model in the tests cannot show a wrong answer.
 - Prefer the standard library. There are four direct dependencies; ask before adding a fifth.

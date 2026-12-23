@@ -33,6 +33,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/routing"
 	"github.com/eminentai/eminentai-local/internal/store"
+	"github.com/eminentai/eminentai-local/internal/webui"
 )
 
 //go:embed ui.html
@@ -195,6 +196,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /{$}", s.handleUI)
 	s.mux.HandleFunc("GET /c/{id}", s.handleUI)         // deep link to a chat; the page reads the id itself
 	s.mux.HandleFunc("GET /connect/buffer", s.handleUI) // Buffer sends the browser back here
+	s.mux.Handle("GET /app/", webui.Handler())
+	s.mux.Handle("GET /app", http.RedirectHandler("/app/", http.StatusFound))
 	s.mux.HandleFunc("GET /carousel", s.handleCarouselUI)
 	s.mux.HandleFunc("POST /api/carousel", s.handleCarousel)
 	s.mux.HandleFunc("GET /livez", s.handleLivez)

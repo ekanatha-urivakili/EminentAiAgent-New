@@ -163,6 +163,9 @@ MAILPIT_UI_PORT="$(read_env_var MAILPIT_UI_PORT 18025)"
 DEFAULT_MODEL="$(read_env_var DEFAULT_MODEL qwen3.5:4b)"
 OLLAMA_BASE_URL="$(read_env_var OLLAMA_BASE_URL http://host.docker.internal:11434)"
 WORKSPACE_ROOT="$(read_env_var WORKSPACE_ROOT "$ROOT_DIR")"
+LAN_URL="$(read_env_var LAN_URL "")"
+HTTPS_PORT="$(read_env_var HTTPS_PORT 5443)"
+TUNNEL_URL="$(read_env_var TUNNEL_URL "")"
 
 # Translate host.docker.internal to 127.0.0.1 for host-side verification.
 OLLAMA_HOST_URL="${OLLAMA_BASE_URL/host.docker.internal/127.0.0.1}"
@@ -209,6 +212,10 @@ free_port "$GATEWAY_PORT" "gateway"
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   free_port "$MAILPIT_UI_PORT" "mailpit-ui"
 fi
+if [[ -n "$LAN_URL" ]]; then
+  bash host/https.sh renew
+  free_port "$HTTPS_PORT" "https"
+fi
 
 # --- 5. Start the host bridge (images and voice input) ---
 # It runs natively because the engines need the GPU. It starts an engine on demand and stops it when idle.
@@ -245,6 +252,20 @@ COMPOSE_ARGS=(-f compose.yaml)
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then
   COMPOSE_ARGS+=(-f compose.mailpit-ui.yaml)
 fi
+if [[ -n "$LAN_URL" ]]; then
+  COMPOSE_ARGS+=(-f compose.https.yaml)
+  TLS_CERT_ID="$(shasum -a 256 secrets/tls/server.crt | cut -c1-12)"
+  export TLS_CERT_ID
+fi
+if [[ -n "$TUNNEL_URL" ]]; then
+  if [[ -s secrets/tunnel_token ]]; then
+    COMPOSE_ARGS+=(-f compose.tunnel.yaml)
+    TUNNEL_TOKEN_ID="$(shasum -a 256 secrets/tunnel_token | cut -c1-12)"
+    export TUNNEL_TOKEN_ID
+  else
+    echo "  [WARN] TUNNEL_URL is set, but secrets/tunnel_token is missing. Run: bash host/tunnel.sh ${TUNNEL_URL}" >&2
+  fi
+fi
 
 if [[ "$ENABLE_PROFILES" -eq 1 ]]; then
   if [[ -d "$WORKSPACE_ROOT" ]]; then
@@ -278,9 +299,16 @@ echo "=== Startup Summary ==="
 docker compose "${COMPOSE_ARGS[@]}" ps
 echo ""
 if [[ "$gateway_ready" -eq 1 ]]; then
-  echo "  [OK] Gateway UI:   http://localhost:${GATEWAY_PORT}   (Touch ID and passkeys work only on this address)"
+  echo "  [OK] Gateway UI:   http://localhost:${GATEWAY_PORT}   (not 127.0.0.1, where passkeys do not work)"
 else
   echo "  [WARN] Gateway did not respond on /livez within 30s. Check logs with: docker compose logs -f gateway" >&2
+fi
+
+if [[ -n "$LAN_URL" ]]; then
+  echo "  [OK] On this Wi-Fi: ${LAN_URL}/app/"
+fi
+if [[ -n "$TUNNEL_URL" ]]; then
+  echo "  [OK] Anywhere:     ${TUNNEL_URL}/app/"
 fi
 
 if [[ "$ENABLE_MAILPIT_UI" -eq 1 ]]; then

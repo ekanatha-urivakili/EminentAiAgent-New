@@ -20,3 +20,11 @@ coverage.html
 *.db
 *.sqlite
 tmp/
+
+# The web app: built by Docker, never committed
+web/node_modules/
+web/test-results/
+!internal/webui/dist/
+internal/webui/dist/*
+!internal/webui/dist/README
+.env.??????

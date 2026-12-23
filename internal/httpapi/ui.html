@@ -956,6 +956,10 @@
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-logs"/></svg>
           <span>Logs</span>
         </button>
+        <a class="sb-item" href="/app/" style="text-decoration:none">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+          <span>Try the new app</span>
+        </a>
         <button class="sb-item" id="navMoreBtn" type="button" aria-expanded="false">
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>
           <span>More</span>
@@ -1011,6 +1015,7 @@
           <span id="chatTitleText">New chat</span>
           <svg class="ic xs muted" viewBox="0 0 24 24"><use href="#i-chevron"/></svg>
         </button>
+        <a class="btn sm" id="newAppLink" href="/app/" hidden>Back to the app</a>
         <span class="health" id="healthDot" title="Checking health..."></span>
         <div class="top-actions">
           <button class="pill-btn" id="personalizedBtn" type="button" aria-haspopup="menu" aria-expanded="false">
@@ -4974,7 +4979,18 @@
       renderThread(); setView('chat'); updateSendEnabled(); $('prompt').focus();
       const id = pathConv();
       if (id) { await openConv(id, { fromHistory: true }); if (!state.active) setPath(null, true); }
+      takeOver();
       await finishBuffer();
+    }
+    // The new app at /app opens this page for what it does not have yet: ?view= names the page and ?prompt=
+    // fills the message box. The prompt is never sent by itself, because any site can link here.
+    const handover = new URLSearchParams(location.search);
+    if (handover.has('from')) { history.replaceState(null, '', location.pathname + location.hash); show($('newAppLink'), true); }
+    function takeOver() {
+      const view = handover.get('view'); const text = handover.get('prompt');
+      if (view === 'settings') openSettings('general');
+      else if (['dot', 'space', 'plugins', 'logs', 'agents'].includes(view)) setView(view);
+      if (text) { promptEl.value = text.slice(0, 20000); autosize(); updateSendEnabled(); showInputHint(); promptEl.focus(); }
     }
     async function boot() {
       applyPrefs(); checkHealth(); setInterval(checkHealth, 30000);

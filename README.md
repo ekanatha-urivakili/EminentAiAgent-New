@@ -45,7 +45,8 @@
 | Category | Capabilities |
 | --- | --- |
 | 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
-| 🎨 **Zero-Build Embedded UI** | Single-file HTML/CSS/JS workspace (`internal/httpapi/ui.html`) embedded directly into the Go gateway binary, locked down with a SHA-256 Content Security Policy. |
+| 🎨 **Embedded UI** | The classic page is one HTML/CSS/JS file (`internal/httpapi/ui.html`), embedded in the Go gateway binary and locked down with a SHA-256 Content Security Policy. |
+| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. It has sign-in and chat; the rest opens in the classic page for now. [Use it on your iPhone](docs/phone.md). |
 | 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
 | 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
@@ -154,6 +155,10 @@ What `./.start.sh` automates:
 ```
 
 Open **http://localhost:5210** in your browser. `http://127.0.0.1:5210` also works, except for Touch ID and passkeys: browsers do not allow those on an IP address.
+
+### On Your iPhone (optional)
+
+`bash host/https.sh` gives the app an `https` address on your Wi-Fi with a certificate made on your Mac. `bash host/tunnel.sh https://chat.example.com` makes it reachable from anywhere through a Cloudflare Tunnel. [Use EminentAI on your iPhone](docs/phone.md) has the steps and says who can see what.
 
 ### Cloud Models and Railway (optional)
 
@@ -279,7 +284,9 @@ go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MODEL_API_*` | *(empty)* | Cloud models, see [docs/railway.md](docs/railway.md) |
 | `CLOUD_MODELS`, `CLOUD_CONTEXT_TOKENS`, `CLOUD_CONCURRENCY` | all, `128000`, `8` | Limits for cloud models |
 | `HOST_BRIDGE_URL` | `http://host.docker.internal:5211` | Native host bridge (`cmd/host-bridge`) for images and voice input |
-| `SETUP_TOKEN` | *(empty)* | Optional token required to create the first admin account |
+| `SETUP_TOKEN` | *(empty)* | Optional token required to create the first admin account. With an address below, every new account needs it |
+| `LAN_URL`, `HTTPS_PORT` | *(empty)*, `5443` | `https` address on your own network, written by `host/https.sh` |
+| `TUNNEL_URL` | *(empty)* | Address of a Cloudflare Tunnel, written by `host/tunnel.sh` |
 | `IMAGE_BACKEND_URL` | *(empty)* | Your own `stable-diffusion.cpp` `sd-server` for `/generate-image`, instead of the host bridge |
 | `MAILPIT_UI_PORT` | `18025` | Loopback port for Mailpit UI when `compose.mailpit-ui.yaml` is active |
 
@@ -316,6 +323,17 @@ docker rm -f eai-test-pg && docker network rm eai-test
 
 > **Note:** Database tests skip silently without `TEST_POSTGRES_DSN` and truncate `users` when run—always point them at the disposable container above.
 
+### Testing the Web App
+
+Node runs in Docker too. The browser tests start their own disposable stack with a fake model, and test WebKit and Chromium. They need `web/node_modules`, which the first command creates.
+
+```bash
+docker run --rm -v "$PWD/web":/web -w /web node:22-bookworm sh -c 'npm ci --ignore-scripts && npm test && npm run build && npm audit'
+bash web/e2e/run.sh
+```
+
+Do not run the browser tests next to `go test -race`: on a busy Mac they reach their time limit.
+
 ### Database Migrations
 
 Migrations in `migrations/` run automatically when `gateway` starts. Always add a new numbered `.up.sql` / `.down.sql` pair rather than editing existing migrations.
@@ -329,6 +347,8 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ├── .start.sh                  # All-in-one startup script (Docker, Ollama, port cleanup, compose up)
 ├── compose.yaml               # Core & profiled Docker Compose services
 ├── compose.mailpit-ui.yaml    # Opt-in Mailpit web UI override
+├── compose.https.yaml         # Opt-in https address on your own network
+├── compose.tunnel.yaml        # Opt-in Cloudflare Tunnel
 ├── railway.json               # Railway build and health check settings
 ├── docs/assets/               # README hero banner & animated walkthrough GIF
 ├── cmd/
@@ -340,6 +360,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   └── agent/                 # Standalone CLI agent runner
 ├── host/
 │   ├── install.sh             # Generates .env and local secrets/
+│   ├── https.sh & tunnel.sh   # Set up the addresses for a phone
 │   ├── engines.sh             # Sets up the image and voice engines and builds the host bridge
 │   └── doctor.sh              # Environment and health diagnostics
 ├── internal/
@@ -366,7 +387,9 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── webauthn/              # Passkey verification
 │   ├── remix/                 # Plans a new set from references, and reads the style of examples
 │   ├── webtools/              # Hardened web fetcher & picture import
+│   ├── webui/                 # Serves the build of web/ at /app/
 │   └── workspace/             # Sandboxed workspace client/server
+├── web/                       # The new app: React, Vite, TypeScript, service worker, browser tests
 └── migrations/                # Embedded PostgreSQL schema migrations
 ```
 
@@ -377,7 +400,8 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 - [CLAUDE.md](CLAUDE.md) — Engineering rules, model-call constraints, and trust boundaries.
 - [docs/images.md](docs/images.md) — Pictures, styles and GIFs: commands, numbers and prompts.
 - [docs/buffer.md](docs/buffer.md) — Connect Buffer and post.
-- [docs/pwa-plan.md](docs/pwa-plan.md) — Proposal for a React, Vite and TypeScript PWA. Not built.
+- [docs/phone.md](docs/phone.md) — Use the app on an iPhone: local certificate and Cloudflare Tunnel.
+- [docs/pwa-plan.md](docs/pwa-plan.md) — Plan and progress of the React, Vite and TypeScript PWA.
 - [docs/railway.md](docs/railway.md) — Cloud models, and running the gateway on Railway.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Extended architecture and long-term design plan.
 - Licensed under the [MIT License](LICENSE).
