@@ -216,17 +216,36 @@ test('nothing is cut off on More and in the message box', async ({ page }) => {
   await expect.poll(async () => (await box(page).inputValue()) === '' || (await cut('.composer textarea')).length === 0).toBe(true);
 });
 
-test('opens the Guide & FAQs, searches, and loads an example into chat and agents', async ({ page }) => {
+test('opens the Guide & FAQs, switches vertical sidebar tabs, expands/collapses, and loads an example into chat and agents', async ({ page }) => {
   await signUp(page);
   await page.getByRole('link', { name: 'More' }).filter({ visible: true }).click();
   await page.getByRole('button', { name: /Guide & FAQs/ }).click();
   await expect(page).toHaveURL('/app/guide');
   await expect(page.getByRole('heading', { name: 'Guide & FAQs' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Guide categories' })).toHaveAttribute('aria-orientation', 'vertical');
 
+  // Switch category in the vertical second sidebar, then expand/collapse items on the right.
+  await page.getByRole('tab', { name: /Slash Skills/ }).click();
+  const codeSkillsBtn = page.getByRole('button', { name: /Code slash commands/ });
+  const writingSkillsBtn = page.getByRole('button', { name: /Writing & planning slash commands/ });
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await writingSkillsBtn.click();
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+
+  // Search across all sections, then open a prompt example in Chat.
+  await page.getByRole('tab', { name: /^All/ }).click();
   await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('claude');
   await expect(page.getByText(/OpenAI, Claude \(Anthropic\)/)).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search guide and FAQs' }).fill('/code-review');
   await page.getByRole('button', { name: 'Try in Chat' }).first().click();
+  await expect(page).toHaveURL('/app/new');
   await expect(box(page)).toHaveValue(/^\/code-review /);
 
   await page.getByRole('link', { name: 'Agents' }).filter({ visible: true }).click();

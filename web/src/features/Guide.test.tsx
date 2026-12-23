@@ -35,6 +35,20 @@ describe('Guide & FAQs coverage', () => {
     expect(faq('agents-folder').code).toContain('bash host/workspace.sh');
     for (const id of ['tunnel-domain', 'tunnel-safety', 'tunnel-errors', 'tunnel-off', 'folder-macos-permission', 'folder-safety']) expect(faq(id), id).toBeTruthy();
   });
+
+  it('gives every sidebar category content and clean ready-to-send chat prompts', () => {
+    for (const cat of CATEGORIES) {
+      if (cat.id === 'all' || cat.id === 'faq') continue;
+      expect(GUIDE_ITEMS.some((item) => item.category === cat.id), `empty category ${cat.id}`).toBe(true);
+    }
+    const chatExamples = GUIDE_ITEMS.flatMap((g) => g.examples).filter((e) => e.kind === 'chat');
+    expect(chatExamples.length).toBeGreaterThanOrEqual(15);
+    for (const ex of chatExamples) {
+      const sent = ex.prompt ?? ex.text;
+      expect(sent.trim().length).toBeGreaterThan(0);
+      expect(sent).not.toMatch(/^Attach\s+\S+,\s+then ask:/i);
+    }
+  });
 });
 
 describe('Model provider grouping and routing', () => {
