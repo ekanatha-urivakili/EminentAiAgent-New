@@ -99,6 +99,60 @@ test('markup from the model stays text', async ({ page }) => {
   await expect(page).toHaveTitle('EminentAI');
 });
 
+// In both pages: the picture, its text, the file for draw.io, and a diagram that cannot be drawn.
+for (const [name, open] of [
+  ['the app', async (page: Page) => { await signUp(page); await ask(page, 'drawing'); }],
+  ['the classic page', async (page: Page) => { await signUp(page); await page.goto('/?from=app'); await page.locator('#prompt').fill('drawing'); await page.locator('#sendBtn').click(); }],
+] as const) {
+  test(`draws diagrams in ${name}`, async ({ page }) => {
+    const elsewhere: string[] = [];
+    page.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).host !== 'localhost:8080') elsewhere.push(r.url()); });
+    await open(page);
+    const picture = page.getByRole('img', { name: 'Diagram' });
+    await expect(picture).toHaveCount(1);
+    await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(100);
+    const src = (await picture.getAttribute('src'))!;
+    const svg = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64').toString();
+    expect(svg).toContain('API (v2)');
+    expect(svg).toContain('#82b366'); // storage has its color
+    expect(svg).not.toMatch(/onerror|light-dark|<script/);
+    await expect(page.getByText('This diagram could not be drawn: this kind of diagram is not known.')).toBeVisible();
+    await expect(page.getByText('Done.', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Show text' }).click();
+    await expect(page.getByText('subgraph data["Data"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Show diagram' }).click();
+    await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true }); });
+    const file = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'draw.io' }).click();
+    const saved = await (await file).createReadStream();
+    let xml = '';
+    for await (const part of saved) xml += part;
+    expect((await file).suggestedFilename()).toBe('diagram.drawio');
+    expect(xml).toMatch(/^<mxfile.*<mxGraphModel.*shape=cylinder3/s);
+
+    // The label with an <img> must have been stopped by the policy of the frame, and nothing else may go wrong.
+    expect(problems.filter((p) => !(p.includes('/diagrams/x') && /Content Security Policy/.test(p)))).toEqual([]);
+    problems.length = 0;
+    // A frame that could reach the app would have its session.
+    expect(await page.frames()[1]!.evaluate(() => window.origin)).toBe('null');
+    expect(elsewhere).toEqual([]);
+
+    // Mermaid's own layout puts Clients inside Services here, and the boxes of Clients could not be seen.
+    const crowded = 'flowchart TB\n subgraph clients [Clients]\n web[Web]\n mobile[Mobile]\n merchant[Merchant]\n end\n subgraph services [Services]\n auth[Auth]\n acq[Acquisition]\n core[Core]\n risk[Risk]\n queue{{Queue}}\n end\n'
+      + ' subgraph data [Data]\n users[(Users)]\n events[(Events)]\n end\n web --> auth\n web --> risk\n mobile --> auth\n merchant --> core\n auth --> core\n acq --> queue\n queue --> core\n core --> users\n acq --> events\n acq --> core\n risk --> core';
+    const groups = await page.frames()[1]!.evaluate(async (code) => {
+      const { file } = await (window as unknown as { draw(code: string): Promise<{ file: string }> }).draw(code);
+      return [...new DOMParser().parseFromString(file, 'text/xml').querySelectorAll('mxCell[parent="1"][vertex="1"] > mxGeometry')]
+        .map((g) => ['x', 'y', 'width', 'height'].map((k) => Number(g.getAttribute(k) ?? 0)));
+    }, crowded);
+    expect(groups).toHaveLength(3);
+    for (const [i, a] of groups.entries()) {
+      for (const b of groups.slice(i + 1)) expect(a[0]! < b[0]! + b[2]! && b[0]! < a[0]! + a[2]! && a[1]! < b[1]! + b[3]! && b[1]! < a[1]! + a[3]!, `groups ${JSON.stringify([a, b])}`).toBe(false);
+    }
+  });
+}
+
 test('sends a picture and a document', async ({ page }) => {
   await signUp(page);
   if (narrow(page)) await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
@@ -113,17 +167,82 @@ test('sends a picture and a document', async ({ page }) => {
   await expect(reply(page)).toContainText('Reply from');
 });
 
-test('a picture command goes on in the classic page, and is not sent by itself', async ({ page }) => {
+test('makes and changes pictures without leaving the app', async ({ page }) => {
   await signUp(page);
   await ask(page, '/generate-image a red boat');
-  await page.getByRole('dialog').getByRole('button', { name: 'Open' }).click();
-  await expect(page.locator('#prompt')).toHaveValue('/generate-image a red boat');
-  await expect(page).toHaveURL('/');
-  await page.getByRole('link', { name: 'Back to the app' }).click();
+  await expect(reply(page).getByRole('img', { name: 'a red boat' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'a red boat' }).filter({ visible: true })).toBeVisible();
+  // Plain words that mean the picture just made. This is where the app used to ask to open the classic page.
+  await ask(page, 'make the sky darker');
+  await expect(reply(page)).toHaveCount(2);
+  await expect(reply(page).last().getByRole('img', { name: 'make the sky darker' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/c\//);
+  // From the viewer into the message box.
+  await reply(page).last().getByRole('button', { name: /^Open picture/ }).click();
+  await page.getByRole('button', { name: 'Change this picture' }).click();
+  await expect(box(page)).toHaveValue('/generate-image ');
+  await expect(page.getByRole('button', { name: /^Remove / })).toBeVisible();
+  // The pictures are saved with the chat.
+  await page.reload();
+  await expect(reply(page).last().getByRole('img', { name: 'make the sky darker' })).toBeVisible();
+  // What the engine cannot do is said, and the text stays in the box.
+  await box(page).fill('/generate-video rain');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Videos and GIFs are not set up yet')).toBeVisible();
+  await expect(box(page)).toHaveValue('/generate-video rain');
+});
+
+test('a picture goes on while another chat is open, and can be stopped', async ({ page }) => {
+  await signUp(page);
+  await page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: 'Create' }).click();
+  await page.getByRole('button', { name: 'Picture Describe it' }).click();
+  await expect(box(page)).toHaveValue('/generate-image ');
+  await box(page).fill('/generate-image a slow boat');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('progressbar', { name: 'Making pictures' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/c\//);
+  const url = page.url();
+  await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole('progressbar', { name: 'Making pictures' })).toBeVisible();
+  await expect(reply(page).getByRole('img', { name: 'a slow boat' })).toBeVisible({ timeout: 15000 });
+  await expect(reply(page)).toHaveCount(1);
+
+  await ask(page, '/generate-image a second slow boat');
+  await expect(page.getByRole('progressbar', { name: 'Making pictures' })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByText('Stopped.')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(reply(page)).toHaveCount(2, { timeout: 15000 });
+});
+
+test('old addresses lead to the app, and the links that need the classic page still open there', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL('/app/'); // signed out
+  await signUp(page);
+  await ask(page, 'hello');
+  await expect(reply(page)).toBeVisible();
+  const chat = page.url();
+  await page.goto('/');
   await expect(page).toHaveURL('/app/');
-  // A tab that is not built yet leads to the right place in the classic page, too.
+  await page.goto(chat.replace('/app/c/', '/c/'));
+  await expect(page).toHaveURL(chat);
+  await expect(reply(page)).toBeVisible();
+  // A shared chat and a password link have their secret after the #, which only the classic page reads.
+  const { path } = await page.evaluate(async (id) => (await fetch(`/api/conversations/${id}/share`, { method: 'POST' })).json(), chat.split('/').at(-1)!);
+  await page.goto('about:blank');
+  await page.goto(path);
+  await expect(page.locator('#sharedThread')).toContainText('Reply from');
+  await page.goto('about:blank');
+  await page.goto('/#reset=abc');
+  await expect(page.locator('#authScreen')).toBeVisible();
+  // From More: what is not built yet, and back.
   await page.goto('/?from=app&view=space');
   await expect(page.locator('#spaceView')).toBeVisible();
+  if (!narrow(page)) { await page.getByRole('link', { name: 'Back to the app' }).filter({ visible: true }).first().click(); await expect(page).toHaveURL('/app/'); }
 });
 
 test('tabs remember their place, and the current tab goes to its first screen', async ({ page }) => {
@@ -226,13 +345,16 @@ test('opens the Guide & FAQs, switches vertical sidebar tabs, expands/collapses,
 
   // Switch category in the vertical second sidebar, then expand/collapse items on the right.
   await page.getByRole('tab', { name: /Slash Skills/ }).click();
+  const firstBtn = page.getByRole('button', { name: /Architecture designs and diagrams/ }); // a category opens with its first entry open
   const codeSkillsBtn = page.getByRole('button', { name: /Code slash commands/ });
-  const writingSkillsBtn = page.getByRole('button', { name: /Writing & planning slash commands/ });
-  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'true');
+  const writingSkillsBtn = page.getByRole('button', { name: /Writing, planning & learning slash commands/ });
+  await expect(firstBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
   await writingSkillsBtn.click();
   await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(firstBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(codeSkillsBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(writingSkillsBtn).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Expand all' }).click();

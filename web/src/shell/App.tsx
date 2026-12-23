@@ -3,7 +3,7 @@ import { Agents } from '../features/Agents';
 import { Auth } from '../features/Auth';
 import { ChatList } from '../features/ChatList';
 import { ChatView } from '../features/ChatView';
-import { classicViews, Classic } from '../features/Classic';
+import { Create } from '../features/Create';
 import { Guide } from '../features/Guide';
 import { More } from '../features/More';
 import { Space } from '../features/Space';
@@ -41,7 +41,7 @@ function Shell() {
         {route.tab === 'agents' && <Agents />}
         {route.tab === 'space' && <Space />}
         {route.tab === 'more' && (route.page === 'guide' ? <Guide /> : <More />)}
-        {route.tab in classicViews && <Classic tab={route.tab as keyof typeof classicViews} />}
+        {route.tab === 'create' && <Create />}
       </main>
       <TabBar />
     </div>
@@ -73,7 +73,7 @@ function Waiting({ phase }: { phase: 'starting' | 'unreachable' | 'no-accounts' 
       </> : <>
         <h1>This gateway has no accounts</h1>
         <p>The new app needs a database. The classic page works without one.</p>
-        <a className="btn primary" href="/">Open the classic page</a>
+        <a className="btn primary" href="/?from=app">Open the classic page</a>
       </>}
     </main>
   );

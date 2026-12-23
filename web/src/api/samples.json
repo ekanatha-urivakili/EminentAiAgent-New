@@ -154,42 +154,42 @@
   },
   "conversation": {
     "conversation": {
-      "active_branch_id": "01a2a3df-056a-7d67-9266-5de1bfcc2541",
+      "active_branch_id": "01a2a455-1c2b-710e-9d0e-77cd01d922ba",
       "archived": false,
-      "created_at": "2026-12-23T17:07:11.85093Z",
+      "created_at": "2026-12-23T19:16:10.923098Z",
       "generating": false,
-      "id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
+      "id": "01a2a455-1c2b-710d-8312-055c5b089a69",
       "pinned_at": null,
       "title": "hello sample",
-      "updated_at": "2026-12-23T17:07:11.957353Z",
-      "user_id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b"
+      "updated_at": "2026-12-23T19:16:10.955627Z",
+      "user_id": "01a2a455-1c26-7d33-8179-da29e4614c1a"
     }
   },
   "conversations": {
     "conversations": [
       {
-        "active_branch_id": "01a2a3df-056a-7d67-9266-5de1bfcc2541",
+        "active_branch_id": "01a2a455-1c2b-710e-9d0e-77cd01d922ba",
         "archived": false,
-        "created_at": "2026-12-23T17:07:11.85093Z",
+        "created_at": "2026-12-23T19:16:10.923098Z",
         "generating": false,
-        "id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
+        "id": "01a2a455-1c2b-710d-8312-055c5b089a69",
         "pinned_at": null,
         "title": "hello sample",
-        "updated_at": "2026-12-23T17:07:11.957353Z",
-        "user_id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b"
+        "updated_at": "2026-12-23T19:16:10.955627Z",
+        "user_id": "01a2a455-1c26-7d33-8179-da29e4614c1a"
       }
     ]
   },
   "file": {
     "bytes": 5,
-    "id": "01a2a3df-0571-7c37-8764-9a5098440510",
+    "id": "01a2a455-1c2d-72e3-a228-6e35489f0849",
     "name": "notes.txt",
     "truncated": false
   },
   "me": {
-    "created_at": "2026-12-23T17:07:11.838894Z",
+    "created_at": "2026-12-23T19:16:10.916573Z",
     "email": "alice@x.io",
-    "id": "01a2a3df-0560-77f8-8d02-b3f82b30aa8b",
+    "id": "01a2a455-1c26-7d33-8179-da29e4614c1a",
     "is_admin": true
   },
   "models": {
@@ -233,9 +233,9 @@
     "results": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
-        "created_at": "2026-12-23T17:07:11.864815Z",
-        "id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
+        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
+        "created_at": "2026-12-23T19:16:10.927423Z",
+        "id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
         "role": "user",
         "status": "complete"
       }
@@ -247,6 +247,18 @@
   },
   "skills": {
     "skills": [
+      {
+        "hint": "Design a system, drawn with draw.io",
+        "id": "architecture",
+        "input": "describe the system",
+        "name": "Architecture"
+      },
+      {
+        "hint": "Flow, sequence, ER, state, mind map or timeline",
+        "id": "diagram",
+        "input": "say what to draw",
+        "name": "Diagram"
+      },
       {
         "hint": "Find bugs, risks and unclear code",
         "id": "code-review",
@@ -306,6 +318,108 @@
         "id": "plan",
         "input": "describe the goal",
         "name": "Plan"
+      },
+      {
+        "hint": "Look up what was said earlier here",
+        "id": "recall",
+        "input": "what to look for",
+        "name": "Find in this chat"
+      },
+      {
+        "hint": "Write or fix a query",
+        "id": "sql",
+        "input": "the question, and your tables",
+        "name": "SQL"
+      },
+      {
+        "hint": "Build or explain a pattern",
+        "id": "regex",
+        "input": "what to match, with examples",
+        "name": "Regex"
+      },
+      {
+        "hint": "From a diff or a description",
+        "id": "commit-message",
+        "input": "paste a diff",
+        "name": "Commit message"
+      },
+      {
+        "hint": "Title and description for reviewers",
+        "id": "pull-request",
+        "input": "paste a diff or the commits",
+        "name": "Pull request"
+      },
+      {
+        "hint": "Comments, or a README section",
+        "id": "document-code",
+        "input": "paste code",
+        "name": "Document code"
+      },
+      {
+        "hint": "Endpoints, bodies and errors",
+        "id": "api-design",
+        "input": "say what the API is for",
+        "name": "API design"
+      },
+      {
+        "hint": "Write down a technical decision",
+        "id": "adr",
+        "input": "the decision and the options",
+        "name": "Decision record"
+      },
+      {
+        "hint": "What could go wrong, and the defense",
+        "id": "threat-model",
+        "input": "describe the system",
+        "name": "Threat model"
+      },
+      {
+        "hint": "Stories with acceptance criteria",
+        "id": "user-stories",
+        "input": "describe the feature",
+        "name": "User stories"
+      },
+      {
+        "hint": "Weigh options and recommend one",
+        "id": "compare",
+        "input": "the options, and what matters",
+        "name": "Compare"
+      },
+      {
+        "hint": "Ideas that differ from each other",
+        "id": "brainstorm",
+        "input": "the topic, and any limits",
+        "name": "Brainstorm"
+      },
+      {
+        "hint": "A topic in plain words",
+        "id": "explain",
+        "input": "the topic",
+        "name": "Explain simply"
+      },
+      {
+        "hint": "Draft a clear email or reply",
+        "id": "email",
+        "input": "to whom, and what about",
+        "name": "Email"
+      },
+      {
+        "hint": "Decisions, tasks and open questions",
+        "id": "meeting-notes",
+        "input": "paste notes or a transcript",
+        "name": "Meeting notes"
+      },
+      {
+        "hint": "Fix mistakes, change nothing else",
+        "id": "proofread",
+        "input": "paste text",
+        "name": "Proofread"
+      },
+      {
+        "hint": "Test yourself on a text or topic",
+        "id": "quiz",
+        "input": "paste a text, or name a topic",
+        "name": "Quiz"
       }
     ]
   },
@@ -313,8 +427,8 @@
     "files": [
       {
         "bytes": 5,
-        "created_at": "2026-12-23T17:07:11.864047Z",
-        "id": "01a2a3df-0577-7c58-adf2-4124c1a698af",
+        "created_at": "2026-12-23T19:16:10.926548Z",
+        "id": "01a2a455-1c2e-750c-bb43-a9e24fec2a3f",
         "kind": "space",
         "media_type": "text/plain",
         "name": "space.txt"
@@ -322,48 +436,48 @@
     ]
   },
   "started": {
-    "events_url": "/api/generations/01a2a3df-05b5-7e36-aeb7-65c818a475da/events",
-    "id": "01a2a3df-05b5-7e36-aeb7-65c818a475da",
+    "events_url": "/api/generations/01a2a455-1c36-74b3-a925-f5ea67b65618/events",
+    "id": "01a2a455-1c36-74b3-a925-f5ea67b65618",
     "revision": 2,
     "route": {
       "intent": "general",
       "route_source": "default"
     },
     "title": "hello sample",
-    "user_message_id": "01a2a3df-0581-7ca1-923d-5369ff2751c3"
+    "user_message_id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561"
   },
   "thread": {
     "messages": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
-        "created_at": "2026-12-23T17:07:11.864815Z",
+        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
+        "created_at": "2026-12-23T19:16:10.927423Z",
         "files": [
           {
             "bytes": 5,
-            "id": "01a2a3df-0571-7c37-8764-9a5098440510",
+            "id": "01a2a455-1c2d-72e3-a228-6e35489f0849",
             "name": "notes.txt"
           }
         ],
-        "id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
+        "id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
         "role": "user",
         "status": "complete"
       },
       {
         "content": "reply 2",
-        "conversation_id": "01a2a3df-056a-7d65-9c92-ea6165a38eff",
-        "created_at": "2026-12-23T17:07:11.957353Z",
+        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
+        "created_at": "2026-12-23T19:16:10.955627Z",
         "feedback": 1,
-        "id": "01a2a3df-05d6-7196-8e65-82b8306c7872",
+        "id": "01a2a455-1c4c-7765-9fc0-502b6bfecbb2",
         "intent": "general",
         "model": "qwen3.5:4b",
         "output_tokens": 3,
-        "parent_id": "01a2a3df-0581-7ca1-923d-5369ff2751c3",
+        "parent_id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
         "role": "assistant",
         "route_source": "default",
         "siblings": [
-          "01a2a3df-05c1-71b1-b85e-f496d7bd6a05",
-          "01a2a3df-05d6-7196-8e65-82b8306c7872"
+          "01a2a455-1c3b-71a7-ba6b-7533befc8993",
+          "01a2a455-1c4c-7765-9fc0-502b6bfecbb2"
         ],
         "status": "complete",
         "thinking": "hmm"

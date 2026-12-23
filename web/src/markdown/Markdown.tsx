@@ -2,6 +2,8 @@ import { Fragment, memo, useState, type ReactNode } from 'react';
 import { copyText } from '../lib/util';
 import { Icon } from '../shell/Icon';
 import { openPicture } from '../state/app';
+import { isDiagram } from './draw';
+import { Diagram } from './Diagram';
 
 // Model and user text becomes React elements only. There is no HTML step, so markup in it stays text.
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/;
@@ -156,8 +158,10 @@ function blocks(source: string): ReactNode[] {
       const close = new RegExp('^ {0,3}' + fence[1]![0] + '{' + fence[1]!.length + ',}\\s*$');
       const body: string[] = [];
       for (i++; i < lines.length && !close.test(lines[i]!); i++) body.push(lines[i]!);
-      i++;
-      add(<CodeBlock code={body.join('\n')} lang={fence[2]!} />);
+      const complete = i++ < lines.length; // a reply that is still being written has no end mark yet
+      const code = body.join('\n');
+      const lang = fence[2]!;
+      add(isDiagram(lang, code) ? <Diagram code={code} lang={lang} complete={complete} /> : <CodeBlock code={code} lang={lang} />);
       continue;
     }
     const heading = HEADING.exec(line);

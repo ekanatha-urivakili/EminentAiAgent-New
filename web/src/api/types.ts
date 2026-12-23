@@ -28,7 +28,8 @@ export interface Started { id: string; events_url: string; user_message_id: stri
 
 export interface ModelList {
   default: string; models: string[]; installed: { name: string; capabilities?: string[]; provider?: string }[];
-  photo_edit: { match: string; except: string };
+  images: boolean; video: boolean; image_models: { id: string; name: string; hint: string; edits: boolean }[];
+  photo_edit: { match: string; except: string }; style_match: string; // which plain messages are about a picture
 }
 
 export interface Skill { id: string; name: string; hint: string; input: string }
@@ -68,5 +69,6 @@ export interface SpaceFile { id: string; name: string; media_type: string; bytes
 
 /** What did not fit into the context of the model. */
 export interface Fit {
-  excerpts?: { name: string; pages?: number[] }[]; unread_files?: string[]; dropped_messages?: number;
+  excerpts?: { name: string; pages?: number[] }[]; unread_files?: string[];
+  dropped_messages?: number; recalled_messages?: number; shortened_messages?: number;
 }

@@ -2,6 +2,27 @@ export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
+/** Hands a file to the share sheet, which is the way to Photos and Files on an iPhone, or downloads it. */
+export async function saveFile(blob: Blob, name: string): Promise<void> {
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (err) { if ((err as Error).name !== 'AbortError') throw err; }
+    return;
+  }
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/** The security policy does not let fetch() read data: addresses, so those are decoded here. */
+export async function readPicture(src: string): Promise<Blob> {
+  const data = /^data:([^;,]+);base64,(.*)$/.exec(src);
+  if (data) return new Blob([Uint8Array.from(atob(data[2]!), (c) => c.charCodeAt(0))], { type: data[1] });
+  const answer = await fetch(src);
+  if (!answer.ok) throw new Error('the picture could not be read');
+  return answer.blob();
+}
+
 export const readAsDataURL = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(reader.result as string);
@@ -38,6 +59,8 @@ export function store(key: string, value: unknown): void {
 const PICTURE = /!\[([^\]\n]*)\]\((data:[^)\s]*|\/api\/(?:uploads|shared)\/[^)\s]*)\)/g;
 export const withoutPictures = (content: string, instead = '') => content.replace(PICTURE, instead);
 export const picturesIn = (content: string) => [...content.matchAll(PICTURE)].map((m) => m[0]);
+/** The pictures of a message, without its videos. */
+export const picturesOf = (content: string) => [...content.matchAll(PICTURE)].filter((m) => !m[2]!.endsWith('?type=video')).map((m) => ({ name: m[1]!, src: m[2]! }));
 
 export function shortDate(iso: string): string {
   const date = new Date(iso);

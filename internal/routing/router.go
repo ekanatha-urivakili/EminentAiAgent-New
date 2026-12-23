@@ -44,6 +44,8 @@ func Route(text string, manualIntent Intent, hasImageAttachment bool) Decision {
 			intent = IntentVision
 		case s.Code:
 			intent = IntentCode
+		case s.Design:
+			intent = IntentArchitecture
 		}
 		return Decision{Intent: intent, RouteSource: "skill", StyleHint: s.Guidance}
 	}

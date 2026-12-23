@@ -5,11 +5,11 @@ import { attach, chat, detach, send, stopReply } from '../state/chat';
 import { useStore } from '../state/store';
 
 const MEDIA = [
-  { id: 'generate-image', hint: 'Create a picture, on the classic page' },
-  { id: 'style-images', hint: 'Pictures in the look of your examples, on the classic page' },
-  { id: 'generate-gifs', hint: 'Looping GIFs, on the classic page' },
-  { id: 'remix-images', hint: 'A new set from pictures or a link, on the classic page' },
-  { id: 'generate-video', hint: 'A short clip, on the classic page' },
+  { id: 'generate-image', hint: 'Make a picture, or change an attached photo' },
+  { id: 'style-images', hint: 'Pictures in the look of your examples' },
+  { id: 'generate-gifs', hint: 'Up to three looping GIFs' },
+  { id: 'remix-images', hint: 'A new set from pictures or a link, in another theme' },
+  { id: 'generate-video', hint: 'A 5 second portrait clip' },
 ];
 
 export function Composer({ onSend }: { onSend(): void }) {
@@ -52,6 +52,8 @@ export function Composer({ onSend }: { onSend(): void }) {
   const pick = (id: string) => { change('/' + id + ' '); box.current?.focus(); };
   const chosen = /^\/([a-z-]+)\s*$/i.exec(draft)?.[1]?.toLowerCase();
   const skill = skills.find((k) => k.id === chosen);
+
+  useEffect(() => { document.getElementById('command-' + at)?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
   const blocked = busy || attachments.some((a) => !a.ready) || (!draft.trim() && !attachments.length) || (!!skill && !attachments.length && !chat.get().messages.length);
   const submit = () => { if (blocked) return; onSend(); void send(); };

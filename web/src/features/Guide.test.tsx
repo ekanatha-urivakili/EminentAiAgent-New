@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import samples from '../api/samples.json';
 import { AGENT_EXAMPLES, CATEGORIES, FAQ_ITEMS, GUIDE_ITEMS } from './guideData';
 
 describe('Guide & FAQs coverage', () => {
   it('documents every built-in slash skill and all 12 agent roles with examples', () => {
     const allText = GUIDE_ITEMS.flatMap((g) => [g.title, g.summary, ...g.steps, ...g.examples.map((e) => e.text)]).join('\n');
-    for (const skill of ['/code-review', '/security-review', '/debug', '/write-tests', '/explain-code', '/refactor', '/summarize', '/rewrite', '/translate', '/plan']) {
-      expect(allText, `missing skill ${skill}`).toContain(skill);
+    for (const { id } of samples.skills.skills) { // the list of the gateway
+      expect(allText, `missing skill ${id}`).toContain('/' + id + ' ');
     }
     for (const agent of ['engineer', 'code-reviewer', 'security-auditor', 'debugger', 'test-writer', 'refactorer', 'architect', 'explorer', 'doc-writer', 'sql-reviewer', 'devops-reviewer', 'researcher']) {
       expect(AGENT_EXAMPLES[agent], `missing example for ${agent}`).toBeTruthy();
@@ -69,6 +70,7 @@ describe('Model provider grouping and routing', () => {
         { name: 'openai/gpt-6.2-sol', provider: 'OpenAI' },
         { name: 'anthropic/claude-opus-5-6', provider: 'Anthropic', capabilities: ['completion', 'vision', 'thinking'] },
       ],
+      images: false, video: false, image_models: [], style_match: '',
       photo_edit: { match: '', except: '' },
     };
     expect(groupModels(models)).toEqual([

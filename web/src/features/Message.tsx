@@ -1,11 +1,12 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { Message } from '../api/types';
+import { isMediaRequest } from '../lib/media';
 import { copyText, withoutPictures } from '../lib/util';
 import { Markdown } from '../markdown/Markdown';
 import { MenuButton } from '../shell/Dialogs';
 import { Icon, type IconName } from '../shell/Icon';
 import { app, currentModel, labelOf, toast } from '../state/app';
-import { answerAgain, chat, deleteMessage, editMessage, isMediaRequest, live, rate, showVersion } from '../state/chat';
+import { answerAgain, chat, deleteMessage, editMessage, live, rate, showVersion, type JobState } from '../state/chat';
 import { useStore } from '../state/store';
 
 export const MessageView = memo(function MessageView({ m, question }: { m: Message; question?: string }) {
@@ -76,13 +77,27 @@ function EditBox({ m, close }: { m: Message; close(): void }) {
 }
 
 export function LiveMessage() {
-  const { text, thinking, hint } = useStore(live, (s) => s);
+  const { text, thinking, hint, job } = useStore(live, (s) => s);
   const expand = useStore(app, (s) => s.prefs.expand_thinking);
   return (
     <article className="msg assistant live" aria-label="EminentAI is replying" aria-busy="true">
       {thinking && <details className="thinking" open={expand}><summary>Thinking</summary><div>{thinking}</div></details>}
-      {text ? <Markdown text={text} /> : <span className="typing" role="status" aria-label="Replying"><i /><i /><i /></span>}
+      {text ? <Markdown text={text} /> : !job && <span className="typing" role="status" aria-label="Replying"><i /><i /><i /></span>}
+      {job && <JobProgress job={job} />}
       {hint && <p className="muted small" role="status">{hint}</p>}
     </article>
+  );
+}
+
+function JobProgress({ job }: { job: JobState }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  const seconds = Math.max(0, Math.round((now - job.since) / 1000));
+  return (
+    <div className="job">
+      <div className="job-row"><span>{job.label}</span><span>{job.percent}% · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span></div>
+      <progress max={100} value={job.percent} aria-label={job.label} />
+      <p className="muted small" role="status">{job.detail}</p>
+    </div>
   );
 }

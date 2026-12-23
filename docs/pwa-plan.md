@@ -1,6 +1,6 @@
 # Plan: React, Vite and TypeScript PWA with an iOS tab bar
 
-**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 5 is built too, but not yet tried on a real iPhone. Of step 4, Agents, Space and sharing are built. Steps 3 and 6 are open. The [feature list](#feature-list) shows what still opens in the classic page.
+**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 3 is built except for Post with Buffer. Step 5 is built too, but not yet tried on a real iPhone. Of step 4, Agents, Space and sharing are built. Part of step 6 came early: `/` and `/c/<id>` lead to the app, and the classic page opens with `/?from=app` for what is missing. The [feature list](#feature-list) shows what still opens in the classic page.
 
 ## Goal
 
@@ -109,7 +109,7 @@ internal/webui/   go:embed of web/dist, headers, fallback to index.html
 
 ## Steps
 
-Each step is a pull request that can be merged by itself. The new app lives at `/app` until step 6. `/` keeps working, and both use the same API and session.
+Each step is a pull request that can be merged by itself. The app lives at `/app`. Both pages use the same API and session. Shared chats (`/#share=`), password links (`/#reset=`) and `/connect/buffer` still need the classic page, because only its script reads them.
 
 | Step | Result | Done when |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Each step is a pull request that can be merged by itself. The new app lives at `
 | 3. Create | Images, styles, GIFs, remix, video, viewer, Post | Same results as the current page |
 | 4. The rest | Agents, Space, Projects, Plugins, Dot, Logs, Settings, sharing, voice, temporary chats | Every row of the feature list is ticked |
 | 5. PWA (moved ahead of 3 and 4) | Manifest, icons, service worker, update message, install help | Installed and used on a real iPhone and in the Mac Dock |
-| 6. Switch | `/` serves the new app, the old page moves to `/classic` for one release, then goes | No open problem for two weeks |
+| 6. Switch | `/` leads to the new app (done), the old page moves to `/classic` for one release, then goes | No open problem for two weeks |
 
 ## Feature list
 
@@ -129,7 +129,10 @@ Step 6 can start when every row says "New app".
 | Sign-in | Password, code, passkey, new account, reset, sign out | New app |
 | Chats | List, search, rename, pin, delete, share link | New app |
 | Chat | Streaming, stop, resume, edit, versions, answer again, feedback, copy, model, thinking, attachments, slash commands for text | New app |
-| Chat | Pictures, GIFs, remix, video, carousels, Post with Buffer | Classic |
+| Chat | Pictures, photo changes, styles, GIFs, remix, video | New app |
+| Chat | Diagrams (Mermaid and draw.io), looking up earlier messages | New app |
+| Carousel | Carousel Studio | Its own page at `/carousel`, opened from Create |
+| Chat | Post with Buffer | Classic |
 | Chat | Temporary chats, voice input, reading aloud | Classic |
 | Chats | Projects, archive | Classic |
 | Shared chat | The public read-only page | Classic |
@@ -139,7 +142,7 @@ Step 6 can start when every row says "New app".
 | Dot | Notes, alerts | Classic; the new app shows the unread count |
 | Plugins | Connectors, Buffer | Classic |
 | Logs | Problems, sessions, system health, usage | Classic |
-| Settings | Light and dark, Enter sends, show thinking | New app |
+| Settings | Light and dark, Enter sends, show thinking, picture model | New app |
 | Settings | Visual style, voice, instructions, notifications, two-step verification, password, data | Classic |
 
 ## Tests and limits

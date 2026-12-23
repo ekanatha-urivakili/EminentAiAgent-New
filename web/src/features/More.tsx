@@ -2,6 +2,7 @@ import { isInstalled, isIOS } from '../pwa';
 import { app, ask, navigate, setPrefs, signOut } from '../state/app';
 import { useStore } from '../state/store';
 import { Icon } from '../shell/Icon';
+import { imageModel } from '../lib/media';
 import { Links } from './Classic';
 
 const MODES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const;
@@ -10,6 +11,8 @@ export function More() {
   const user = useStore(app, (s) => s.user);
   const name = useStore(app, (s) => s.name);
   const prefs = useStore(app, (s) => s.prefs);
+  const models = useStore(app, (s) => s.models);
+  const pictureModels = models?.image_models;
   return (
     <div className="page" data-scroller="1">
       <h1>More</h1>
@@ -31,6 +34,8 @@ export function More() {
           <input className="toggle" type="checkbox" role="switch" checked={prefs.send_on_enter} onChange={(e) => setPrefs({ send_on_enter: e.target.checked })} /></label>
         <label className="cell"><span className="cell-main"><b>Show thinking</b><small>Opens the thoughts of a model by itself</small></span>
           <input className="toggle" type="checkbox" role="switch" checked={prefs.expand_thinking} onChange={(e) => setPrefs({ expand_thinking: e.target.checked })} /></label>
+        {!!pictureModels && pictureModels.length > 1 && <label className="cell"><span className="cell-main"><b>Picture model</b><small>For /generate-image. Photos are changed by one that can</small></span>
+          <select className="access" value={imageModel(models, prefs.image_model)?.id} onChange={(e) => setPrefs({ image_model: e.target.value })}>{pictureModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
       </div>
       <h2>In the classic page</h2>
       <Links entries={[

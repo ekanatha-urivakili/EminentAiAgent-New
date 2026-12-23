@@ -6,7 +6,7 @@ then also runs on Railway: see `docs/railway.md`.
 
 ## Docs that describe the target, not the code
 
-- `ARCHITECTURE.md` is the plan. Not built: Eino, the MCP SDK, Tauri, `golang-migrate`, the importer.
+- `ARCHITECTURE.md` section 0 is what is built; the rest is the plan. Not built: Eino, the MCP SDK, Tauri, `golang-migrate`, the importer.
   Check `go.mod` and the code before relying on it. When you depart from it on purpose, update it in the same change.
 - `sqlc.yaml` exists, but nothing is generated. Queries are hand-written pgx in `internal/store`.
 - `.agents/skills/go-ai-agent-architect/SKILL.md` holds the security and grounding standards. Read it before work on
@@ -50,6 +50,7 @@ docker rm -f eai-test-pg && docker network rm eai-test
   and every property in `required`, or OpenAI and Anthropic refuse them.
 - `llm.Error.Error()` is safe to log. `UserMessage()` can quote the provider, so show it only to the person who asked.
 - Every use of the model or GPU takes a lease from `internal/admission`. Never hold a database transaction during one.
+- Older messages that do not fit are searched by `internal/prompt/recall.go`. Like everything for one turn, they go with the newest message.
 - Do not add a second resident model, such as one for embeddings, without asking. It evicts the chat model.
 - When something does not fit in the context, report it through `prompt.Fit` so the page can say so. Never cut silently.
 
@@ -61,6 +62,8 @@ docker rm -f eai-test-pg && docker network rm eai-test
 - Model output is untrusted too: decode it with `guardrails.DecodeStrictJSON`, and never build a shell command from it.
 - The gateway can have an address on the network (`host/https.sh`) or the internet (`host/tunnel.sh`). Never put the key of the
   certificate authority or the tunnel token in a log, an argument or another container, and run neither script for the user.
+- Diagrams are drawn only in the frame at `/diagrams/` (`internal/diagrams`): keep it sandboxed, without `allow-same-origin` or `connect-src`, and show
+  its result only as an `<img>`. draw.io comes from one commit, named with checksums in `cmd/gateway/Dockerfile`; after changing it, run `web/e2e/run.sh`.
 - Parse uploaded binary formats only in `doc-runner`, which has no network, secrets or mounts. Not in the gateway, and not
   in `workspace-runner`, which can write to the user's project.
 - Agents reach only folders that the admin allowed (`workspace_folders`), below `WORKSPACE_ROOT`. Check the permission on every tool
@@ -71,7 +74,11 @@ docker rm -f eai-test-pg && docker network rm eai-test
 
 ## Web pages
 
-There are two until `docs/pwa-plan.md` step 6. New features go into the new app; the classic page gets fixes.
+There are two until `docs/pwa-plan.md` step 6. New features go into the new app; the classic page gets fixes. `/` leads to the app, and `/?from=app` opens
+the classic page. The app never asks the user to switch: build what is missing, or say that it is not there. Addresses with `#share=` and `#reset=` and
+`/connect/buffer` must stay in the classic page, the only one that reads them.
+
+A new slash command goes into `internal/skills`, and also into `guideData.ts` and `docs/guide.md`. Try it with the real model.
 
 `web/` is the new app at `/app/`: React, Vite, TypeScript. `internal/webui` serves it with a policy without inline scripts or
 styles. Ask before adding an npm package, and pin exact versions. The service worker (`src/sw.ts`) caches only the files of the

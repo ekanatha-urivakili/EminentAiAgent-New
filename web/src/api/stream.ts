@@ -49,6 +49,7 @@ function pageRanges(pages: number[]): string {
 export function describeFit(fit: Fit): string {
   const parts = (fit.excerpts ?? []).map((x) => `${x.name} was excerpted to fit context${x.pages ? ` (pages ${pageRanges(x.pages)})` : ''}.`);
   if (fit.unread_files) parts.push(`${fit.unread_files.join(', ')} did not fit.`);
-  if (fit.dropped_messages) parts.push(`${fit.dropped_messages} oldest message(s) left out.`);
+  if (fit.dropped_messages) parts.push(`${fit.dropped_messages} oldest message(s) did not fit${fit.recalled_messages ? `; parts of ${fit.recalled_messages} earlier message(s) were looked up for this answer` : ''}.`);
+  if (fit.shortened_messages) parts.push('A long earlier message was shortened.');
   return parts.join(' ');
 }

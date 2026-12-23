@@ -321,6 +321,8 @@ html[data-keyboard] .welcome { padding-top: 5vh; }
 .retry { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .thinking { color: var(--muted); font-size: .9rem; } .thinking summary { cursor: pointer; padding: 6px 0; }
 .thinking div { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--line); padding: 4px 12px; }
+.job { max-width: 420px; margin-top: 8px; } .job-row { display: flex; justify-content: space-between; gap: 12px; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.job progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .typing { display: inline-flex; gap: 5px; padding: 10px 0; } .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
 .jump { position: absolute; z-index: 2; right: 18px; bottom: calc(130px + var(--bar)); width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); box-shadow: var(--shadow); display: grid; place-items: center; }
@@ -366,6 +368,11 @@ html[data-keyboard] .welcome { padding-top: 5vh; }
 .codeblock { margin: .8em 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--code); }
 .codehead { display: flex; align-items: center; justify-content: space-between; padding-left: 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .codeblock pre { margin: 0; padding: 12px 14px; overflow-x: auto; tab-size: 4; } .codeblock code { background: none; padding: 0; font: 13px/1.55 var(--mono); overflow-wrap: normal; }
+.codehead .grow { flex: 1; }
+.diagram { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: #fff; cursor: zoom-in; } .diagram img { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; }
+.diagram-note { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+/* Its size and place keep browsers from pausing it as something nobody sees. */
+.diagram-frame { position: fixed; left: 0; top: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
 .mini-btn { min-height: 38px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .hl-k { color: var(--hl-k); } .hl-s { color: var(--hl-s); } .hl-c { color: var(--muted); font-style: italic; } .hl-n { color: var(--hl-n); }
 .tbl { overflow-x: auto; margin: .8em 0; border: 1px solid var(--line); border-radius: 10px; } .tbl table { border-collapse: collapse; width: 100%; font-size: .92em; }

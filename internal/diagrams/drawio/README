@@ -1,0 +1,3 @@
+The Docker build puts three files of draw.io here, from https://github.com/jgraph/drawio at the commit named in
+cmd/gateway/Dockerfile: viewer-static.min.js, drawio-mermaid.min.js and drawio-elk.min.js, compressed with gzip, and the license.
+They are not committed. Without them the pages show diagrams as text.

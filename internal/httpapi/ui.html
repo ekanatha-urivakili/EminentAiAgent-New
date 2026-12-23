@@ -370,6 +370,11 @@
     .codehead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
     .codeblock pre { tab-size: 4; margin: 0; padding: 12px 14px; overflow-x: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
     .codeblock code { background: none; padding: 0; font: inherit; }
+    .codehead .grow { flex: 1; }
+    .md .diagram { display: block; border: 0; max-width: 100%; max-height: 70vh; margin: 0; border-radius: 0; background: #fff; cursor: zoom-in; }
+    .diagram-box { background: #fff; display: grid; place-items: center; }
+    .diagram-note { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .diagram-frame { position: fixed; left: 0; top: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
     .mini-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
     .mini-btn:hover { background: var(--hover); color: var(--text); }
     .tbl { overflow-x: auto; margin: .8em 0; border: 1px solid var(--line); border-radius: 10px; }
@@ -958,7 +963,7 @@
         </button>
         <a class="sb-item" href="/app/" style="text-decoration:none">
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
-          <span>Try the new app</span>
+          <span>Back to the app</span>
         </a>
         <button class="sb-item" id="navMoreBtn" type="button" aria-expanded="false">
           <svg class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>
@@ -2722,6 +2727,63 @@
       const copy = h('button', { class: 'mini-btn', type: 'button', on: { click: async () => { if (await copyText(code)) flashLabel(copy, 'Copied', 'Copy'); } } }, icon('copy', 'ic sm'), h('span', { text: 'Copy' }));
       return h('div', { class: 'codeblock' }, h('div', { class: 'codehead' }, h('span', { text: lang || 'text' }), copy), h('pre', {}, body));
     }
+    // Diagrams are drawn by the page at /diagrams/, in a hidden frame without an origin, a session or a network.
+    // What comes back is only used as the source of an <img>. The new app has the same in markdown/draw.ts.
+    const isDiagram = (lang, code) => /^mermaid$/i.test(lang) || (/^(drawio|xml)$/i.test(lang) && /^\s*<(mxfile|mxGraphModel)[\s>]/.test(code));
+    const drawn = new Map(); const drawing = new Map();
+    let diagramFrame = null; let closeDiagramFrame = () => {}; let lastDrawing = 0;
+    let liveDiagrams = null; // while a reply is written, its text is rendered again and again; the pictures stay
+    const late = (what) => new Promise((_, reject) => setTimeout(() => reject(new Error(what)), 10000));
+    function openDiagramFrame() {
+      const el = h('iframe', { sandbox: 'allow-scripts', 'aria-hidden': 'true', tabindex: '-1', title: 'Draws diagrams', class: 'diagram-frame', src: '/diagrams/' });
+      const ready = new Promise((resolve, reject) => {
+        const hear = (e) => {
+          if (e.source !== el.contentWindow) return;
+          if (e.data.ready === true) resolve(el.contentWindow);
+          else if (e.data.ready === false) reject(new Error('the diagram viewer is not part of this build'));
+          else drawing.get(e.data.id)?.(e.data);
+        };
+        addEventListener('message', hear);
+        closeDiagramFrame = () => { removeEventListener('message', hear); el.remove(); diagramFrame = null; };
+      });
+      document.body.append(el);
+      return Promise.race([ready, late('the diagram viewer did not load')]).catch((err) => { closeDiagramFrame(); throw err; });
+    }
+    async function drawDiagram(code) {
+      if (drawn.has(code)) return drawn.get(code);
+      const to = await (diagramFrame ??= openDiagramFrame());
+      const id = ++lastDrawing;
+      const answer = await Promise.race([
+        new Promise((resolve) => { drawing.set(id, resolve); to.postMessage({ id, code }, '*'); }),
+        late('drawing took too long'),
+      ]).catch((err) => { closeDiagramFrame(); throw err; }).finally(() => drawing.delete(id));
+      if (!answer.svg) throw new Error(answer.error || 'the diagram could not be read');
+      const out = { src: 'data:image/svg+xml;base64,' + btoa(Array.from(new TextEncoder().encode(answer.svg), (b) => String.fromCharCode(b)).join('')), file: answer.file };
+      drawn.set(code, out);
+      if (drawn.size > 60) drawn.delete(drawn.keys().next().value);
+      return out;
+    }
+    function diagramBlock(code, lang) {
+      const kept = liveDiagrams?.get(code);
+      if (kept) return kept;
+      const box = codeBlock(code, lang);
+      const head = box.querySelector('.codehead'), text = box.querySelector('pre'), copy = head.querySelector('button');
+      const showDrawing = (d) => {
+        const picture = h('div', { class: 'diagram-box' }, h('img', { class: 'diagram', src: d.src, alt: 'Diagram', tabindex: '0', title: 'Open diagram' }));
+        const swap = h('button', { class: 'mini-btn', type: 'button', text: 'Show text', on: { click: () => {
+          text.hidden = !text.hidden; copy.hidden = text.hidden; picture.hidden = !text.hidden;
+          swap.textContent = text.hidden ? 'Show text' : 'Show diagram';
+        } } });
+        const save = h('button', { class: 'mini-btn', type: 'button', title: 'Save as a file that draw.io can open and change', on: { click: () => download('diagram.drawio', d.file, 'application/xml') } }, icon('download', 'ic sm'), h('span', { text: 'draw.io' }));
+        text.hidden = copy.hidden = true;
+        copy.before(h('span', { class: 'grow' }), swap, save);
+        box.append(picture);
+      };
+      if (drawn.has(code)) showDrawing(drawn.get(code));
+      else drawDiagram(code).then(showDrawing, (err) => box.append(h('p', { class: 'diagram-note', role: 'status', text: `This diagram could not be drawn: ${err.message}.` })));
+      liveDiagrams?.set(code, box);
+      return box;
+    }
     const isBlockStart = (l) => FENCE_RE.test(l) || HEADING_RE.test(l) || HR_RE.test(l) || QUOTE_RE.test(l) || LIST_ITEM_RE.test(l);
     const leadingSpaces = (l) => l.length - l.trimStart().length;
     function splitRow(line) {
@@ -2782,7 +2844,8 @@
           const close = new RegExp('^ {0,3}' + fence[0] + '{' + fence.length + ',}\\s*$');
           const body = []; i++;
           while (i < lines.length && !close.test(lines[i])) body.push(lines[i++]);
-          i++; into.append(codeBlock(body.join('\n'), m[2])); continue;
+          const complete = i++ < lines.length; const code = body.join('\n'); // a reply that is still being written has no end mark yet
+          into.append(complete && isDiagram(m[2], code) ? diagramBlock(code, m[2]) : codeBlock(code, m[2])); continue;
         }
         if (!line.trim()) { flush(); i++; continue; }
         if ((m = HEADING_RE.exec(line))) { flush(); const el = h('h' + Math.min(m[1].length + 1, 6)); renderInline(m[2].replace(/\s+#+$/, ''), el); into.append(el); i++; continue; }
@@ -3740,6 +3803,7 @@
       const ph = placeholderNode();
       state.liveNode = ph.node; setBusy(true); renderThread();
       const result = { text: '', thinking: '', error: '', notice: '', saved: null };
+      const pictures = new Map();
       let frame = 0; let open = true; let running = false; let hint = ''; let hintTimer = 0;
       const explainWait = () => {
         clearTimeout(hintTimer); hint = '';
@@ -3751,7 +3815,7 @@
       };
       const paint = () => {
         frame = 0; ph.content.replaceChildren();
-        if (result.text) renderMarkdown(result.text, ph.content);
+        if (result.text) { liveDiagrams = pictures; renderMarkdown(result.text, ph.content); liveDiagrams = null; }
         else {
           ph.content.append(h('span', { class: 'typing', role: 'status' }, h('i'), h('i'), h('i')));
           if (hint && !result.thinking) ph.content.append(h('div', { class: 'wait-hint', text: hint }));
@@ -3800,7 +3864,8 @@
         parts.push(`${x.name} was excerpted to fit context${where}.`);
       }
       if (fit.unread_files) parts.push(`${fit.unread_files.join(', ')} did not fit.`);
-      if (fit.dropped_messages) parts.push(`${fit.dropped_messages} oldest message(s) left out.`);
+      if (fit.dropped_messages) parts.push(`${fit.dropped_messages} oldest message(s) did not fit${fit.recalled_messages ? `; parts of ${fit.recalled_messages} earlier message(s) were looked up for this answer` : ''}.`);
+      if (fit.shortened_messages) parts.push('A long earlier message was shortened.');
       return parts.join(' ');
     }
     function followReply(conv, gen, losses = 0) {
@@ -4172,7 +4237,7 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       return resp.blob();
     }
-    const imageFileName = (blob) => `${viewer.name}.${blob.type === 'image/jpeg' ? 'jpg' : blob.type.split('/')[1] || 'png'}`;
+    const imageFileName = (blob) => `${viewer.name}.${blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/svg+xml' ? 'svg' : blob.type.split('/')[1] || 'png'}`;
     function setZoom(zoom) {
       if (!viewer.width) return;
       const box = viewerStage;
@@ -4195,7 +4260,7 @@
       viewer.name = fileSlug(img.alt) || 'image';
       viewer.blob = null; viewer.width = 0; viewerImg.style.width = '0';
       viewerSay(img.alt || '');
-      show($('viewerEdit'), !!(state.images && imageEditor()));
+      show($('viewerEdit'), !src.startsWith('data:image/svg') && !!(state.images && imageEditor()));
       const uploads = [...(img.closest('.msg')?.querySelectorAll('.md img') || [])].map((el) => ({ src: el.getAttribute('src'), alt: el.alt, id: (UPLOAD_RE.exec(el.getAttribute('src')) || [])[1] })).filter((p) => p.id);
       const shown = uploads.find((p) => p.src === src);
       show($('viewerPost'), !!shown && canPost());
@@ -5047,7 +5112,16 @@
     }
 
     // ---------- Boot ----------
+    // The app at /app/ is the one to use. This page stays open for what the app sends here (?from=app), for shared
+    // chats, password links and Buffer, whose addresses only this page reads, and without accounts or a built app.
+    async function leaveForApp() {
+      if (handover.has('from') || location.pathname === '/connect/buffer') return false;
+      if (!await fetch('/app/', { method: 'HEAD' }).then((r) => r.ok, () => false)) return false;
+      location.replace(pathConv() ? '/app/c/' + pathConv() : '/app/');
+      return true;
+    }
     async function enterApp(user) {
+      if (user && user.email && await leaveForApp()) return;
       state.user = user || {};
       state.mode = user && user.email ? 'remote' : 'local';
       show($('authScreen'), false); show($('sharedView'), false); show($('app'), true);
@@ -5064,6 +5138,7 @@
     // fills the message box. The prompt is never sent by itself, because any site can link here.
     const handover = new URLSearchParams(location.search);
     if (handover.has('from')) { history.replaceState(null, '', location.pathname + location.hash); show($('newAppLink'), true); }
+    if (location.pathname === '/connect/buffer') show($('newAppLink'), true);
     function takeOver() {
       const view = handover.get('view'); const text = handover.get('prompt');
       if (view === 'settings') openSettings('general');
@@ -5078,6 +5153,7 @@
       try { const me = await api('/api/auth/me'); enterApp(me); }
       catch (err) {
         if (err.mode === 'local') { enterApp({}); return; }
+        if (err.status === 401 && await leaveForApp()) return;
         showAuth();
         if (err.status !== 401) setMsg($('loginMsg'), 'The server is not available right now.', 'error');
       }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, messageOf } from '../api/client';
-import { copyText } from '../lib/util';
+import { copyText, readPicture, saveFile } from '../lib/util';
+import { imageModel } from '../lib/media';
 import { app, toast, type Ask, type Picture } from '../state/app';
+import { changePicture } from '../state/chat';
 import { useStore } from '../state/store';
 import { Icon, type IconName } from './Icon';
 
@@ -63,22 +65,19 @@ function Question({ question }: { question: Ask }) {
 
 function Viewer({ picture }: { picture: Picture }) {
   const close = () => app.set({ picture: null });
-  // The share sheet is the way to Photos on an iPhone. An installed app cannot download there.
+  const canChange = useStore(app, (s) => !!s.models?.images && !!imageModel(s.models, '', true)) && !picture.src.startsWith('data:image/svg');
   const save = async () => {
     try {
-      const blob = await (await fetch(picture.src)).blob();
-      const name = (picture.alt.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'picture') + '.' + (blob.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
-      const file = new File([blob], name, { type: blob.type });
-      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-      const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    } catch (err) { if ((err as Error).name !== 'AbortError') toast('Could not save the picture.'); }
+      const blob = await readPicture(picture.src);
+      const name = picture.alt.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'picture';
+      await saveFile(blob, name + '.' + (blob.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg'));
+    } catch { toast('Could not save the picture.'); }
   };
   return (
     <Modal title={picture.alt || 'Picture'} onClose={close} className="viewer">
       <div className="viewer-bar">
         <button className="icon-btn" type="button" aria-label="Close" onClick={close}><Icon name="x" /></button>
+        {canChange && <button className="icon-btn" type="button" aria-label="Change this picture" onClick={() => { close(); changePicture(picture.src, picture.alt).catch(() => toast('Could not attach the picture.')); }}><Icon name="pencil" /></button>}
         <button className="icon-btn" type="button" aria-label="Share or save" onClick={save}><Icon name="share" /></button>
       </div>
       <div className="viewer-stage"><img src={picture.src} alt={picture.alt} /></div>

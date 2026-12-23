@@ -24,7 +24,7 @@ docker run -d --name $N-pg --network $N -e POSTGRES_PASSWORD=test --tmpfs /var/l
 docker run -d --name $N-model --network $N -v "$PWD/web/e2e:/e2e:ro" node:22-alpine node /e2e/fake-ollama.mjs >/dev/null
 for _ in $(seq 1 60); do docker exec $N-pg pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 0.5; done
 docker run -d --name $N-runner --network none --read-only -v $N-ipc:/run/eai-ipc -v "$projects:/workspace" -e RUNNER_SOCKET=/run/eai-ipc/runner.sock -e WORKSPACE_ROOT=/workspace $N-runner >/dev/null
-docker run -d --name $N-gateway --network $N -v $N-ipc:/run/eai-ipc -e WORKSPACE_RUNNER_SOCK=/run/eai-ipc/runner.sock -e WORKSPACE_HOST_ROOT=/Users/me/Projects -e PUBLIC_URL=http://localhost:8080 -e CLIENT_IP_HEADER=X-Test-IP -e DEFAULT_MODEL=fake:1b -e OLLAMA_BASE_URL=http://$N-model:11434 \
+docker run -d --name $N-gateway --network $N -v $N-ipc:/run/eai-ipc -e WORKSPACE_RUNNER_SOCK=/run/eai-ipc/runner.sock -e WORKSPACE_HOST_ROOT=/Users/me/Projects -e PUBLIC_URL=http://localhost:8080 -e CLIENT_IP_HEADER=X-Test-IP -e DEFAULT_MODEL=fake:1b -e OLLAMA_BASE_URL=http://$N-model:11434 -e IMAGE_BACKEND_URL=http://$N-model:11434 \
   -e DATABASE_URL='postgres://postgres:test@'$N'-pg:5432/postgres?sslmode=disable' $N-gateway >/dev/null
 for _ in $(seq 1 60); do docker exec $N-gateway /gateway healthcheck 2>/dev/null && break; sleep 0.5; done
 # Only an admin may open folders. Each browser has its own, because an account can run only a few agents at once.

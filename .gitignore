@@ -28,3 +28,7 @@ web/test-results/
 internal/webui/dist/*
 !internal/webui/dist/README
 .env.??????
+
+# draw.io: fetched by the Docker build, never committed
+internal/diagrams/drawio/*
+!internal/diagrams/drawio/README
