@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"net/http"
@@ -46,6 +47,11 @@ func TestClientIP_UsesTheProxyHeaderOnlyWhenConfigured(t *testing.T) {
 	if got := behindProxy.clientIP(r); got != "203.0.113.7" {
 		t.Errorf("got %s", got)
 	}
+	r.TLS = &tls.ConnectionState{}
+	if got := behindProxy.clientIP(r); got != "10.0.0.1" {
+		t.Errorf("no proxy sits in front of the gateway's own https address, got %s", got)
+	}
+	r.TLS = nil
 	r.Header.Set("X-Real-IP", "not an address")
 	if got := behindProxy.clientIP(r); got != "10.0.0.1" {
 		t.Errorf("got %s", got)
@@ -84,5 +90,56 @@ func TestPublic_EveryAccountNeedsTheToken(t *testing.T) {
 	defer resp.Body.Close()
 	if len(resp.Cookies()) != 1 || !resp.Cookies()[0].Secure {
 		t.Errorf("the session cookie must be Secure on https: %v", resp.Cookies())
+	}
+}
+
+// One gateway answers on localhost over http, and on other addresses over https.
+func TestSessionCookie_IsSecureWhereTheBrowserUsesHTTPS(t *testing.T) {
+	t.Setenv("PUBLIC_URL", "http://localhost:5210")
+	t.Setenv("EXTRA_PUBLIC_URLS", "https://mac.local:5443,https://chat.example.com")
+	s := NewServer(config.Load(), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, admission.NewController(4), stubHealth{})
+	for _, tc := range []struct {
+		host   string
+		tls    bool
+		secure bool
+	}{
+		{"localhost:5210", false, false}, // Safari would drop a Secure cookie here
+		{"mac.local:5443", true, true},
+		{"chat.example.com", false, true}, // the tunnel ends https before the gateway
+		{"Chat.Example.com", false, true},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "http://"+tc.host+"/api/auth/login", nil)
+		if tc.tls {
+			r.TLS = &tls.ConnectionState{}
+		} else {
+			r.TLS = nil
+		}
+		w := httptest.NewRecorder()
+		s.setSessionCookie(w, r, "token", time.Now().Add(time.Hour))
+		if got := w.Result().Cookies()[0].Secure; got != tc.secure {
+			t.Errorf("%s: secure is %v", tc.host, got)
+		}
+	}
+}
+
+func TestExtraAddress_IsAnAllowedHostAndOrigin(t *testing.T) {
+	t.Setenv("PUBLIC_URL", "http://localhost:5210")
+	t.Setenv("EXTRA_PUBLIC_URLS", "https://chat.example.com")
+	s := NewServer(config.Load(), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, admission.NewController(4), stubHealth{})
+	for _, tc := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"chat.example.com", "https://chat.example.com", http.StatusServiceUnavailable}, // passed the checks; there is no database
+		{"chat.example.com", "https://evil.example", http.StatusForbidden},
+		{"other.example.com", "https://other.example.com", http.StatusMisdirectedRequest},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "http://"+tc.host+"/api/auth/login", nil)
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s from %s got %d, want %d", tc.host, tc.origin, w.Code, tc.want)
+		}
 	}
 }

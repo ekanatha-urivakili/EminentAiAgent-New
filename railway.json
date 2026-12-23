@@ -3,7 +3,7 @@
   "build": {
     "builder": "DOCKERFILE",
     "dockerfilePath": "cmd/gateway/Dockerfile",
-    "watchPatterns": ["cmd/gateway/**", "internal/**", "migrations/**", "go.mod", "go.sum", "railway.json"]
+    "watchPatterns": ["cmd/gateway/**", "internal/**", "migrations/**", "web/**", "go.mod", "go.sum", "railway.json"]
   },
   "deploy": {
     "numReplicas": 1,

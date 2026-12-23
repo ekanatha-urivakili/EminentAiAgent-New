@@ -527,7 +527,9 @@ Add durable scheduling and report delivery as completion work. Use an IANA time 
 
 ### LLD-11 Frontend, browser preferences and Tauri
 
-**As built:** the page is one embedded file without a build step, `internal/httpapi/ui.html`. [docs/pwa-plan.md](docs/pwa-plan.md) proposes the move to React, Vite and an installable PWA. It replaces the frontend part of this section once it is accepted.
+**As built:** there are two pages on the same API and session. `/` is one embedded file without a build step, `internal/httpapi/ui.html`. `/app/` is a React, Vite and TypeScript PWA in `web/`, built in the gateway's Dockerfile and served by `internal/webui`. It has sign-in, chat and installing; [docs/pwa-plan.md](docs/pwa-plan.md) has the remaining steps and replaces the frontend part of this section. It uses a small store of its own instead of Zustand, and no Mermaid or KaTeX.
+
+**Addresses:** the gateway is bound to loopback. Two opt-in overlays add others: `compose.https.yaml` publishes a TLS listener on the network with a local certificate, and `compose.tunnel.yaml` runs `cloudflared` on a network that it shares with the gateway only. `EXTRA_PUBLIC_URLS` adds them to the allowed hosts and origins, and makes new accounts need `SETUP_TOKEN`. `CF-Connecting-IP` is trusted only on the plain listener with the tunnel overlay, never on the TLS one.
 
 Reuse the current React/TypeScript UI and Zustand stores where useful. Isolate the actively streaming message, batch paints per animation frame and defer heavier Markdown work until completed blocks or terminal. Retain Mermaid, KaTeX, tables, code, citations, copy/share, feedback, exports, branch switching, recent files, toolbar and themes. Render untrusted Markdown and diagrams with restrictive settings. Static PWA assets may be cached; API responses, documents and session data stay out of service-worker caches. Version the cache and delete obsolete caches on activation.
 

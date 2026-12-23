@@ -1,6 +1,6 @@
 # Plan: React, Vite and TypeScript PWA with an iOS tab bar
 
-**Status: a proposal. Nothing here is built.** The page today is `internal/httpapi/ui.html`, about 5,000 lines without a build step. Three decisions at the end are needed before work starts.
+**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 5 is built too, but not yet tried on a real iPhone. Steps 3, 4 and 6 are open. The [feature list](#feature-list) shows what still opens in the classic page.
 
 ## Goal
 
@@ -81,10 +81,7 @@ It is CSS that resembles the system material. Web pages cannot use the real Liqu
 - A new version waits, and a message offers to reload. It never reloads during a reply.
 - Signing out deletes the caches.
 
-**Service workers need `https`, except on `localhost`.** On the Mac nothing changes. An iPhone cannot install a working app from `http://192.168.x.x`. It needs one of:
-
-1. The Railway deployment, which has `https` but no local engines.
-2. A private tunnel with a certificate, such as Tailscale Serve, with `PUBLIC_URL` set to its address. The gateway stays bound to loopback. **Recommended for personal use.**
+**Service workers need `https`, except on `localhost`.** On the Mac nothing changes. An iPhone cannot install a working app from `http://192.168.x.x`. It uses a local certificate at home and a Cloudflare Tunnel elsewhere. [Use EminentAI on your iPhone](phone.md) has the steps. The Railway deployment has `https` as well, but no local engines.
 
 Push notifications ("the GIF is ready", "an agent waits for approval") are possible in installed apps on iOS. They need VAPID keys and send through Apple, so they are a separate decision.
 
@@ -105,7 +102,7 @@ internal/webui/   go:embed of web/dist, headers, fallback to index.html
 ```
 
 - **Go**: the Dockerfile gets a Node stage, and its `dist` is embedded. Hashed files are served as `immutable`, `index.html` and the service worker as `no-cache`.
-- **Security policy**: `script-src 'self'` replaces the hash of the inline script, plus `manifest-src` and `worker-src 'self'`. Inline scripts stay forbidden, and ESLint forbids `dangerouslySetInnerHTML`.
+- **Security policy**: `script-src 'self'` replaces the hash of the inline script, plus `manifest-src` and `worker-src 'self'`. Inline scripts stay forbidden. `src/rules.test.ts` fails on `dangerouslySetInnerHTML`, `innerHTML` and inline styles, so ESLint is not needed.
 - **Trust rules stay**: model and user text is rendered as text, and the server enforces every permission.
 - **Streaming**: tokens are painted once per frame in the last message only. Finished messages are memoized.
 - **API types** are written by hand first. A Go test compares them with real replies, so they cannot drift.
@@ -120,10 +117,29 @@ Each step is a pull request that can be merged by itself. The new app lives at `
 | 2. Sign-in and chat | Sign-in with passkeys, chat list, streaming, branches, attachments | The chat flows pass in Playwright against a separate stack |
 | 3. Create | Images, styles, GIFs, remix, video, viewer, Post | Same results as the current page |
 | 4. The rest | Agents, Space, Projects, Plugins, Dot, Logs, Settings, sharing, voice, temporary chats | Every row of the feature list is ticked |
-| 5. PWA | Manifest, icons, service worker, update message, install help | Installed and used on a real iPhone and in the Mac Dock |
+| 5. PWA (moved ahead of 3 and 4) | Manifest, icons, service worker, update message, install help | Installed and used on a real iPhone and in the Mac Dock |
 | 6. Switch | `/` serves the new app, the old page moves to `/classic` for one release, then goes | No open problem for two weeks |
 
-Step 1 starts with a list of every feature of the current page, which becomes the checklist for step 6.
+## Feature list
+
+Step 6 can start when every row says "New app".
+
+| Area | Feature | Where |
+| --- | --- | --- |
+| Sign-in | Password, code, passkey, new account, reset, sign out | New app |
+| Chats | List, search, rename, pin, delete, share link | New app |
+| Chat | Streaming, stop, resume, edit, versions, answer again, feedback, copy, model, thinking, attachments, slash commands for text | New app |
+| Chat | Pictures, GIFs, remix, video, carousels, Post with Buffer | Classic |
+| Chat | Temporary chats, voice input, reading aloud | Classic |
+| Chats | Projects, archive | Classic |
+| Shared chat | The public read-only page | Classic |
+| Agents | Runs, approvals | Classic |
+| Space | Upload, find, delete | Classic |
+| Dot | Notes, alerts | Classic; the new app shows the unread count |
+| Plugins | Connectors, Buffer | Classic |
+| Logs | Problems, sessions, system health, usage | Classic |
+| Settings | Light and dark, Enter sends, show thinking | New app |
+| Settings | Visual style, voice, instructions, notifications, two-step verification, password, data | Classic |
 
 ## Tests and limits
 
@@ -141,8 +157,8 @@ Step 1 starts with a list of every feature of the current page, which becomes th
 | npm supply chain | Few packages, exact versions, `npm ci --ignore-scripts`, audit in CI, no Node in the final image |
 | Two pages to maintain | New features go only into the new app from step 3 on |
 
-## Decisions needed
+## Decisions
 
-1. **May the project add npm packages and a build step?** `CLAUDE.md` rules both out today. Recommended: yes, with the four rows of the table only.
-2. **How should the iPhone reach the app?** Recommended: a private tunnel. Railway if you use cloud models anyway.
-3. **Are push notifications wanted?** Recommended: not in this plan. Decide after step 5.
+1. **npm packages and a build step:** yes, with the rows of the table above, plus the type packages for React. A new package needs a new decision.
+2. **How the iPhone reaches the app:** a local certificate first, then a Cloudflare Tunnel.
+3. **Push notifications:** open. Recommended: decide after the app was used on an iPhone for a while.

@@ -66,7 +66,7 @@ func clearEnv(t *testing.T) {
 		"RAILWAY_ENVIRONMENT_ID", "RAILWAY_PUBLIC_DOMAIN", "PORT", "APP_ADDR", "PUBLIC_URL", "DATABASE_URL", "POSTGRES_DSN", "POSTGRES_HOST",
 		"REDIS_ADDR", "REDIS_URL", "SETUP_TOKEN", "SETUP_TOKEN_FILE", "OPEN_SIGNUP", "CLIENT_IP_HEADER", "OLLAMA_BASE_URL", "DEFAULT_MODEL",
 		"CLOUD_MODELS", "CLOUD_CONTEXT_TOKENS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
-		"MODEL_API_BASE_URL", "MODEL_API_KEY", "MODEL_API_NAME",
+		"MODEL_API_BASE_URL", "MODEL_API_KEY", "MODEL_API_NAME", "EXTRA_PUBLIC_URLS", "TLS_ADDR", "TLS_CERT_FILE", "TLS_KEY_FILE",
 	} {
 		t.Setenv(k, "")
 	}
@@ -129,5 +129,44 @@ func TestLoad_CustomModelAPI(t *testing.T) {
 	t.Setenv("CLOUD_MODELS", " groq/a , groq/b ")
 	if cfg = Load(); cfg.DefaultModel != "groq/a" || len(cfg.CloudModels) != 2 || cfg.Check() != nil {
 		t.Errorf("got %q, %v", cfg.DefaultModel, cfg.CloudModels)
+	}
+}
+
+func TestLoad_ExtraAddresses(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("EXTRA_PUBLIC_URLS", ",") // what compose sends when neither address is set
+	if cfg := Load(); cfg.Public || len(cfg.ExtraURLs) != 0 || cfg.Check() != nil {
+		t.Errorf("no address made the gateway public: %+v", cfg.ExtraURLs)
+	}
+
+	t.Setenv("POSTGRES_DSN", "postgres://u:p@db/x")
+	t.Setenv("EXTRA_PUBLIC_URLS", "https://mac.local:5443/,https://chat.example.com")
+	cfg := Load()
+	if err := cfg.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cfg.AllowedOrigins, "https://mac.local:5443") || !slices.Contains(cfg.AllowedOrigins, "https://chat.example.com") {
+		t.Errorf("origins: %v", cfg.AllowedOrigins)
+	}
+	if cfg.PublicURL != "http://localhost:5210" {
+		t.Errorf("the address on this machine changed to %q", cfg.PublicURL)
+	}
+	if !cfg.Public || cfg.OpenSignup || cfg.SetupToken == "" {
+		t.Error("others can reach this gateway, so new accounts must need the token")
+	}
+
+	for _, bad := range []string{"http://mac.local:5210", "chat.example.com", "https://chat.example.com/path"} {
+		t.Setenv("EXTRA_PUBLIC_URLS", bad)
+		if Load().Check() == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestCheck_CertificateNeedsItsKey(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("TLS_CERT_FILE", "/run/secrets/tls_cert")
+	if Load().Check() == nil {
+		t.Error("a certificate without a key was accepted")
 	}
 }

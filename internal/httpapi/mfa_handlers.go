@@ -78,7 +78,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user store
 		return
 	}
 	s.auditUser(r.Context(), user.ID, action)
-	s.setSessionCookie(w, token, time.Now().Add(sessionTTL))
+	s.setSessionCookie(w, r, token, time.Now().Add(sessionTTL))
 	writeJSON(w, status, user)
 }
 

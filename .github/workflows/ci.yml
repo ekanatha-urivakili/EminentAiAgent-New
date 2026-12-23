@@ -1,0 +1,32 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The same commands as in CLAUDE.md and README.md, in Docker, so that a failure can be repeated on the Mac.
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker network create eai-test
+          docker run -d --name eai-test-pg --network eai-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql/data postgres:17-alpine
+          for _ in $(seq 1 60); do docker exec eai-test-pg pg_isready -h 127.0.0.1 -U postgres && break; sleep 0.5; done
+          docker run --rm --network eai-test -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false \
+            -e TEST_POSTGRES_DSN='postgres://postgres:test@eai-test-pg:5432/postgres?sslmode=disable' \
+            golang:1.27 sh -c 'test -z "$(gofmt -l .)" && go vet ./... && go test -race -p 2 ./...'
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD/web":/web -w /web node:22-bookworm sh -c 'npm ci --ignore-scripts && npm audit && npm test && npm run build'
+      - run: bash web/e2e/run.sh

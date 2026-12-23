@@ -1,0 +1,45 @@
+# A Cloudflare Tunnel to the gateway. Set up by host/tunnel.sh, and added by ./.start.sh when TUNNEL_URL is
+# set in .env. It connects outwards, so no port is opened on the Mac or the router. See docs/phone.md.
+services:
+  gateway:
+    environment:
+      CLIENT_IP_HEADER: "CF-Connecting-IP" # sign-in limits count people, not the tunnel
+    networks:
+      - tunnel
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run"]
+    environment:
+      TUNNEL_TOKEN_FILE: "/run/secrets/tunnel_token"
+    labels: # another token makes a new container
+      eai.token: "${TUNNEL_TOKEN_ID:-}"
+    secrets:
+      - tunnel_token
+    networks: # the gateway is the only service here, so the tunnel cannot reach the others
+      - tunnel
+    depends_on:
+      - gateway
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  tunnel: {}
+
+secrets:
+  tunnel_token: { file: ./secrets/tunnel_token }

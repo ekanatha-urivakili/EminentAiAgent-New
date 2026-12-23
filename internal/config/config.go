@@ -36,6 +36,12 @@ type Config struct {
 	DocsSocket        string // doc-runner; empty disables PDF and Word attachments
 	AllowedOrigins    []string
 
+	// The gateway's own https address, for phones on the same network. Without a certificate it is off.
+	TLSAddr     string
+	TLSCertFile string
+	TLSKeyFile  string
+	ExtraURLs   []string // further addresses of this gateway, next to PublicURL; Check wants them to use https
+
 	CarouselNewsRegion string
 	CarouselXToken     string
 	CarouselXLocation  string
@@ -142,6 +148,14 @@ func (c Config) Check() error {
 	if c.Public && c.PostgresDSN == "" {
 		return errors.New("the gateway is reachable from outside this machine, so accounts are required: set DATABASE_URL")
 	}
+	for _, raw := range c.ExtraURLs {
+		if u, err := url.Parse(raw); err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" {
+			return errors.New("every address in EXTRA_PUBLIC_URLS must look like https://chat.example.com")
+		}
+	}
+	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
+		return errors.New("TLS_CERT_FILE and TLS_KEY_FILE belong together: set both or none")
+	}
 	if c.OllamaBaseURL == "" && len(c.ModelAPIs) == 0 {
 		return errors.New("no model is configured: set a key such as ANTHROPIC_API_KEY or OPENAI_API_KEY, or OLLAMA_BASE_URL")
 	}
@@ -193,6 +207,13 @@ func Load() Config {
 	}
 
 	public := onRailway() || !isLoopbackURL(publicURL)
+	var extra []string
+	for _, raw := range list("EXTRA_PUBLIC_URLS") {
+		raw = strings.TrimRight(raw, "/")
+		extra = append(extra, raw)
+		public = public || !isLoopbackURL(raw)
+	}
+	origins = append(origins, extra...)
 	proxyHeader := ""
 	if onRailway() {
 		proxyHeader = "X-Real-IP" // Railway's edge sets it on every request
@@ -221,6 +242,10 @@ func Load() Config {
 		WorkspaceSocket:   strings.TrimSpace(os.Getenv("WORKSPACE_RUNNER_SOCK")),
 		DocsSocket:        strings.TrimSpace(os.Getenv("DOC_RUNNER_SOCK")),
 		AllowedOrigins:    origins,
+		TLSAddr:           envOr("TLS_ADDR", ":8443"),
+		TLSCertFile:       envOr("TLS_CERT_FILE", ""),
+		TLSKeyFile:        envOr("TLS_KEY_FILE", ""),
+		ExtraURLs:         extra,
 		ImageBackendURL:   strings.TrimRight(os.Getenv("IMAGE_BACKEND_URL"), "/"),
 
 		CarouselNewsRegion: envOr("CAROUSEL_NEWS_REGION", "GB"),
