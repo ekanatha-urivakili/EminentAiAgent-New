@@ -1,5 +1,5 @@
 import { isInstalled, isIOS } from '../pwa';
-import { app, ask, setPrefs, signOut } from '../state/app';
+import { app, ask, navigate, setPrefs, signOut } from '../state/app';
 import { useStore } from '../state/store';
 import { Icon } from '../shell/Icon';
 import { Links } from './Classic';
@@ -15,6 +15,9 @@ export function More() {
       <h1>More</h1>
       <div className="group">
         <div className="cell"><span className="avatar">{(name || user?.email || 'U').slice(0, 2).toUpperCase()}</span><span className="cell-main"><b>{name || user?.email.split('@')[0]}</b><small>{user?.email}</small></span></div>
+      </div>
+      <div className="group">
+        <button className="cell" type="button" onClick={() => navigate('/app/guide')}><Icon name="book" /><span className="cell-main"><b>Guide &amp; FAQs</b><small>Every feature, Ollama / OpenAI / Claude setup, and examples</small></span><Icon name="chevron-r" size="sm" /></button>
       </div>
       <Install />
       <h2>Appearance</h2>

@@ -1,42 +1,195 @@
 {
+  "agents": {
+    "agents": [
+      {
+        "description": "Implements small, focused changes in the workspace. Every write needs approval.",
+        "id": "engineer",
+        "name": "Software Engineer",
+        "step_budget": 25,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files",
+          "write_file"
+        ]
+      },
+      {
+        "description": "Finds correctness bugs, races, missed errors and edge cases.",
+        "id": "code-reviewer",
+        "name": "Code Reviewer",
+        "step_budget": 20,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Audits for injection, broken access control, SSRF, path traversal and leaked secrets.",
+        "id": "security-auditor",
+        "name": "Security Auditor",
+        "step_budget": 25,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Traces an error or symptom to its root cause.",
+        "id": "debugger",
+        "name": "Debugger",
+        "step_budget": 25,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Writes focused tests in the project's existing test style.",
+        "id": "test-writer",
+        "name": "Test Writer",
+        "step_budget": 25,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files",
+          "write_file"
+        ]
+      },
+      {
+        "description": "Simplifies code without changing its behavior.",
+        "id": "refactorer",
+        "name": "Refactorer",
+        "step_budget": 25,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files",
+          "write_file"
+        ]
+      },
+      {
+        "description": "Explains the design of a codebase and weighs options for a change.",
+        "id": "architect",
+        "name": "Software Architect",
+        "step_budget": 20,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Answers questions about where things are and how they work.",
+        "id": "explorer",
+        "name": "Codebase Explorer",
+        "step_budget": 15,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Writes README, API and runbook documentation from the code.",
+        "id": "doc-writer",
+        "name": "Documentation Writer",
+        "step_budget": 20,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files",
+          "write_file"
+        ]
+      },
+      {
+        "description": "Reviews schemas, migrations and queries for correctness and speed.",
+        "id": "sql-reviewer",
+        "name": "Database Reviewer",
+        "step_budget": 20,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Reviews Dockerfiles, Compose files and scripts for safety and reliability.",
+        "id": "devops-reviewer",
+        "name": "DevOps Reviewer",
+        "step_budget": 20,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files"
+        ]
+      },
+      {
+        "description": "Reads public web pages you point it to. Every fetch needs approval.",
+        "id": "researcher",
+        "name": "Web Researcher",
+        "step_budget": 15,
+        "tools": [
+          "list_directory",
+          "read_file",
+          "search_content",
+          "search_files",
+          "web.fetch"
+        ]
+      }
+    ]
+  },
   "conversation": {
     "conversation": {
-      "active_branch_id": "01a2a3a0-bac1-7c0a-9526-c15081e12007",
+      "active_branch_id": "01a2a3c1-e04f-782d-9ef3-ff0e1c588ca9",
       "archived": false,
-      "created_at": "2026-12-23T15:59:09.505843Z",
+      "created_at": "2026-12-23T16:35:21.807559Z",
       "generating": false,
-      "id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+      "id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
       "pinned_at": null,
       "title": "hello sample",
-      "updated_at": "2026-12-23T15:59:09.5441Z",
-      "user_id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc"
+      "updated_at": "2026-12-23T16:35:21.830179Z",
+      "user_id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb"
     }
   },
   "conversations": {
     "conversations": [
       {
-        "active_branch_id": "01a2a3a0-bac1-7c0a-9526-c15081e12007",
+        "active_branch_id": "01a2a3c1-e04f-782d-9ef3-ff0e1c588ca9",
         "archived": false,
-        "created_at": "2026-12-23T15:59:09.505843Z",
+        "created_at": "2026-12-23T16:35:21.807559Z",
         "generating": false,
-        "id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
+        "id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
         "pinned_at": null,
         "title": "hello sample",
-        "updated_at": "2026-12-23T15:59:09.5441Z",
-        "user_id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc"
+        "updated_at": "2026-12-23T16:35:21.830179Z",
+        "user_id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb"
       }
     ]
   },
   "file": {
     "bytes": 5,
-    "id": "01a2a3a0-bac5-712e-add5-bf2fcdc865dd",
+    "id": "01a2a3c1-e051-7450-90bf-63a30df2bda4",
     "name": "notes.txt",
     "truncated": false
   },
   "me": {
-    "created_at": "2026-12-23T15:59:09.498973Z",
+    "created_at": "2026-12-23T16:35:21.80366Z",
     "email": "alice@x.io",
-    "id": "01a2a3a0-babc-72ff-b4c4-f3f1a58e16bc",
+    "id": "01a2a3c1-e04c-7795-a1c4-9f99bd5571cb",
     "is_admin": true
   },
   "models": {
@@ -80,9 +233,9 @@
     "results": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
-        "created_at": "2026-12-23T15:59:09.510588Z",
-        "id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
+        "created_at": "2026-12-23T16:35:21.810247Z",
+        "id": "01a2a3c1-e053-7750-8628-790c4412df3b",
         "role": "user",
         "status": "complete"
       }
@@ -157,48 +310,48 @@
     ]
   },
   "started": {
-    "events_url": "/api/generations/01a2a3a0-bad2-759a-bba3-a3139dc39ddf/events",
-    "id": "01a2a3a0-bad2-759a-bba3-a3139dc39ddf",
+    "events_url": "/api/generations/01a2a3c1-e057-7314-b408-9c0ee4dff82a/events",
+    "id": "01a2a3c1-e057-7314-b408-9c0ee4dff82a",
     "revision": 2,
     "route": {
       "intent": "general",
       "route_source": "default"
     },
     "title": "hello sample",
-    "user_message_id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39"
+    "user_message_id": "01a2a3c1-e053-7750-8628-790c4412df3b"
   },
   "thread": {
     "messages": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
-        "created_at": "2026-12-23T15:59:09.510588Z",
+        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
+        "created_at": "2026-12-23T16:35:21.810247Z",
         "files": [
           {
             "bytes": 5,
-            "id": "01a2a3a0-bac5-712e-add5-bf2fcdc865dd",
+            "id": "01a2a3c1-e051-7450-90bf-63a30df2bda4",
             "name": "notes.txt"
           }
         ],
-        "id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "id": "01a2a3c1-e053-7750-8628-790c4412df3b",
         "role": "user",
         "status": "complete"
       },
       {
         "content": "reply 2",
-        "conversation_id": "01a2a3a0-bac1-7c09-b099-9f7e68ef5435",
-        "created_at": "2026-12-23T15:59:09.5441Z",
+        "conversation_id": "01a2a3c1-e04f-782c-b50c-e52a25e1acdb",
+        "created_at": "2026-12-23T16:35:21.830179Z",
         "feedback": 1,
-        "id": "01a2a3a0-bae9-781a-adcb-9dfbf056cb32",
+        "id": "01a2a3c1-e066-7e18-841c-5c9f22afeaac",
         "intent": "general",
         "model": "qwen3.5:4b",
         "output_tokens": 3,
-        "parent_id": "01a2a3a0-bac8-78a4-ab25-6407d1cadc39",
+        "parent_id": "01a2a3c1-e053-7750-8628-790c4412df3b",
         "role": "assistant",
         "route_source": "default",
         "siblings": [
-          "01a2a3a0-bad7-77e3-851e-17724fd4feda",
-          "01a2a3a0-bae9-781a-adcb-9dfbf056cb32"
+          "01a2a3c1-e05a-7888-882d-81efef763193",
+          "01a2a3c1-e066-7e18-841c-5c9f22afeaac"
         ],
         "status": "complete",
         "thinking": "hmm"

@@ -49,7 +49,9 @@ function Welcome() {
   const provider = useStore(app, () => providerOf(model));
   return (
     <div className="welcome"><h2>{name ? `Hi ${name}, what can I help with?` : 'What can I help with?'}</h2>
-      <p className="muted">{provider ? `Your messages are sent to ${provider} for a reply.` : model ? 'Chats stay on your own hardware.' : ''}</p></div>
+      <p className="muted">{provider ? `Your messages are sent to ${provider} for a reply.` : model ? 'Chats stay on your own hardware.' : ''}</p>
+      <p className="welcome-links"><button className="link-btn" type="button" onClick={() => navigate('/app/guide')}>Read the Guide &amp; FAQs</button></p>
+    </div>
   );
 }
 

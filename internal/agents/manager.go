@@ -15,12 +15,14 @@ import (
 const (
 	maxActiveRuns    = 4
 	maxGoalBytes     = 4 << 10
+	maxModelName     = 200
 	defaultRetention = time.Hour
 )
 
 var (
 	ErrUnknownAgent = errors.New("unknown agent")
 	ErrInvalidGoal  = errors.New("goal must be between 1 and 4096 bytes")
+	ErrInvalidModel = errors.New("model name is too long")
 	ErrTooManyRuns  = errors.New("too many active agent runs")
 	ErrNotFound     = errors.New("agent run not found")
 	ErrShuttingDown = errors.New("agent manager is shutting down")
@@ -94,6 +96,9 @@ func (m *Manager) Start(ownerID, agentID, goal, model string) (View, error) {
 	}
 	if model = strings.TrimSpace(model); model == "" {
 		model = m.defaultModel
+	}
+	if len(model) > maxModelName {
+		return View{}, ErrInvalidModel
 	}
 
 	m.mu.Lock()

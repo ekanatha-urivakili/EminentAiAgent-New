@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -64,6 +65,10 @@ func run() error {
 	healthCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := client.Health(healthCtx); err != nil {
+		var apiErr *llm.Error
+		if errors.As(err, &apiErr) {
+			return fmt.Errorf("%s is not ready: %s", client.Backend(), apiErr.UserMessage())
+		}
 		return fmt.Errorf("%s is not ready: %w", client.Backend(), err)
 	}
 	sb, err := workspace.NewSandbox(*dir)

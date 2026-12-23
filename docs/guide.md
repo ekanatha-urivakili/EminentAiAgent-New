@@ -1,0 +1,291 @@
+# EminentAI Web & PWA User Guide & FAQs
+
+A complete feature-by-feature guide — with ready-to-run examples for **Ollama local models**, **OpenAI API keys**, and **Claude (Anthropic) API keys** — for both the installable **PWA (`/app/`)** and the **Classic Web UI (`/`)**.
+
+> **In-App Guide:** You can also search every feature, copy examples, and click **Try in Chat** or **Try in Agents** directly inside the app at **`/app/guide`** (or **More → Guide & FAQs**).
+
+---
+
+## Table of Contents
+
+1. [Models & API Keys (Ollama, OpenAI, Claude, Gemini, OpenRouter, Custom)](#1-models--api-keys)
+2. [Streaming Chat, Thinking, Branching & Model Comparison](#2-streaming-chat-thinking-branching--model-comparison)
+3. [Document & Image Attachments (PDF, DOCX, Code, Photos)](#3-document--image-attachments)
+4. [All 10 Text Slash Commands (Skills)](#4-all-10-text-slash-commands-skills)
+5. [All 12 Built-in AI Agents (PWA, Classic UI & CLI)](#5-all-12-built-in-ai-agents-pwa-classic-ui--cli)
+6. [Create Studio: Images, Photo Edits, Styles, Remix, GIFs & Video](#6-create-studio-images-photo-edits-styles-remix-gifs--video)
+7. [Instagram Carousel Studio (`/carousel`)](#7-instagram-carousel-studio-carousel)
+8. [Post with Buffer (MCP OAuth)](#8-post-with-buffer-mcp-oauth)
+9. [Space, Projects, Plugins, Dot Notifications, Voice & Search](#9-space-projects-plugins-dot-notifications-voice--search)
+10. [Security, Two-Step Verification, PWA Install & Remote Access](#10-security-two-step-verification-pwa-install--remote-access)
+11. [Frequently Asked Questions (FAQs)](#11-frequently-asked-questions-faqs)
+
+---
+
+## 1. Models & API Keys
+
+EminentAI routes every model call through `internal/llm`:
+
+- **Local Ollama models** have no provider prefix (e.g., `qwen3.5:4b`). Traffic stays strictly on your Mac.
+- **Cloud API models** are named `provider/model` (e.g., `anthropic/claude-opus-5-6`, `openai/gpt-6.2-sol`, `gemini/...`, `openrouter/...`).
+- **Privacy guarantee:** Setting an API key **never** moves local Ollama chats to the cloud. Both the PWA composer and Agents screen group models by provider and display a clear badge when a cloud provider will receive the prompt.
+
+### Example: Run Ollama + OpenAI + Claude side by side
+
+Add keys to `.env` (or pass `*_FILE` Docker secrets):
+
+```dotenv
+# Keep local Ollama running as default
+OLLAMA_BASE_URL=http://host.docker.internal:11434
+DEFAULT_MODEL=qwen3.5:4b
+
+# Add OpenAI and/or Anthropic Claude API keys
+OPENAI_API_KEY=sk-proj-...
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Optional: Gemini, OpenRouter, or any OpenAI-compatible server (Groq, Mistral, DeepSeek, vLLM)
+GEMINI_API_KEY=
+OPENROUTER_API_KEY=
+MODEL_API_BASE_URL=
+MODEL_API_KEY=
+MODEL_API_NAME=
+
+# Optional cost controls
+CLOUD_MODELS=anthropic/claude-opus-5-6,openai/gpt-6.2-sol
+CLOUD_CONTEXT_TOKENS=64000
+CLOUD_CONCURRENCY=8
+```
+
+Restart the gateway:
+
+```bash
+./.start.sh
+```
+
+### Example: Cloud-only mode (no Ollama / no GPU)
+
+```dotenv
+OLLAMA_BASE_URL=off
+ANTHROPIC_API_KEY=sk-ant-...
+DEFAULT_MODEL=anthropic/claude-opus-5-6
+```
+
+See [docs/railway.md](railway.md) for hosted Railway deployment steps.
+
+---
+
+## 2. Streaming Chat, Thinking, Branching & Model Comparison
+
+Available in **PWA (`/app/`)** and **Classic (`/`)**:
+
+- **Real-time SSE streaming**: Replies stream token-by-token and continue on the server even if you reload the page or switch tabs.
+- **Think toggle**: Turns on reasoning traces when supported by the selected model (e.g., `qwen3.5:4b`, Claude adaptive thinking, OpenAI reasoning).
+- **Compare models on the same turn**: Click **Answer again** (`↻`) on any reply and choose another model (e.g., compare local `qwen3.5:4b` against `anthropic/claude-opus-5-6` or `openai/gpt-6.2-sol`), then flip between versions with `< 1/2 >`.
+- **Edit & branch**: Click **Edit** on any user message to create a new branch without losing the original replies.
+- **Delete individual message**: Remove a single user or assistant turn cleanly (Anthropic role alternation is preserved automatically).
+- **Share links**: Open the chat menu (`⋯`) → **Share** to freeze a read-only snapshot link you can revoke anytime.
+
+### Example Use Case
+
+1. Select `qwen3.5:4b` (Ollama), toggle **Think** on, and ask:
+   > `Design a rate-limiter for a multi-tenant Go HTTP gateway. Compare token bucket vs sliding window in Redis and list failure modes.`
+2. After it replies, click **Answer again → Use claude-opus-5-6** (or **gpt-6.2-sol**) to compare local vs cloud reasoning side by side.
+
+---
+
+## 3. Document & Image Attachments
+
+Click **`+`**, drag-and-drop, or paste into the composer:
+
+- **Documents** (up to 5 per message): PDF & `.docx` (up to 10 MB, parsed inside the network-less, read-only `doc-runner` container), plus plain text/code/Markdown/CSV/JSON/YAML (up to 1 MB).
+- **Images** (up to 4 per message): PNG, JPEG, WebP, GIF (validated by magic-byte sniffing, never by file extension).
+- **Transparent context fitting**: If files or history exceed the model context window, the reply explicitly reports which pages/excerpts were included — never silent truncation.
+
+### Examples
+
+- **PDF review**: Attach `architecture-rfc.pdf` and send:
+  > `List every open risk, owner, and deadline mentioned in this RFC. If a deadline is missing, state that it is missing.`
+- **Vision inspection**: Attach `ui-screenshot.png` (with a vision-capable model such as `qwen3.5:4b`, Claude, or OpenAI) and send:
+  > `Identify accessibility issues in this screen: contrast, touch target sizing, and missing labels.`
+
+---
+
+## 4. All 10 Text Slash Commands (Skills)
+
+Type `/` in the chat box to pick a skill. Every skill appends strict grounding guidance to the newest message only (preserving Ollama KV-cache prefixes) and works identically with **Ollama**, **OpenAI**, and **Claude**.
+
+| Command | Purpose | Ready-to-Use Example |
+| --- | --- | --- |
+| `/code-review` | Find correctness, concurrency & error bugs | `/code-review func getUser(db *sql.DB, id string) (*User, error) { row := db.QueryRow("SELECT name FROM users WHERE id = " + id); var u User; _ = row.Scan(&u.Name); return &u, nil }` |
+| `/security-review` | Identify exploitable vulnerabilities (OWASP) | `/security-review app.get("/download", (req, res) => res.sendFile("/var/data/" + req.query.file));` |
+| `/debug` | Trace error root cause + fix + verification | `/debug panic: assignment to entry in nil map` *(followed by code)* |
+| `/write-tests` | Generate idiomatic unit & edge-case tests | `/write-tests func clamp(n, lo, hi int) int { if n < lo { return lo }; if n > hi { return hi }; return n }` |
+| `/explain-code` | Step-by-step developer walkthrough | `/explain-code const debounced = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };` |
+| `/refactor` | Behavior-preserving simplification | `/refactor if (role === "admin" || role === "owner") { return active === true; } return false;` |
+| `/summarize` | Main point + up to 5 fact bullets + open items | `/summarize` *(attach `meeting-notes.pdf` or paste notes)* |
+| `/rewrite` | Clearer, shorter prose keeping meaning & tone | `/rewrite In order to facilitate onboarding in a timely fashion, we will schedule a meeting next week.` |
+| `/translate` | Accurate translation preserving formatting | `/translate Spanish: Your workspace edits always wait for your approval before modifying any file.` |
+| `/plan` | Assumptions, numbered steps, risks & first step | `/plan Migrate a PostgreSQL service to zero-downtime schema migrations over 2 weeks.` |
+
+---
+
+## 5. All 12 Built-in AI Agents (PWA, Classic UI & CLI)
+
+Open the **Agents** tab in the PWA (`/app/agents`), the **Agents** view in Classic (`/`), or run `cmd/agent` from your terminal.
+
+- **Choose any model per run**: Pick a local **Ollama** model (`qwen3.5:4b`) OR a cloud model (**Anthropic Claude**, **OpenAI**, **Gemini**, **OpenRouter**, or custom) right from the model selector.
+- **Hard security boundaries (enforced in Go)**:
+  - Sandboxed `workspace-runner` (`network_mode: none`, mounts only `WORKSPACE_ROOT`, symlink-escape blocked, `.env`/`.ssh`/`.aws` denied).
+  - Step budget, token budget (`60,000`), wall-clock budget (`10m`), and 3x identical-call loop detection.
+  - **Human-in-the-Loop (HITL)**: Every `write_file` and `web.fetch` pauses for explicit **Approve / Reject** bound to `(step_id, action_digest)`, releasing the GPU lane immediately while waiting.
+  - **Taint tracking**: Reading external web data marks the run **Tainted** and wraps content in `<untrusted_data>` delimiters.
+
+| Agent ID | Tools | Approval | Ready-to-Use Example Goal |
+| --- | --- | --- | --- |
+| `engineer` | Read + `write_file` | Every write | `Add a helper validating non-empty config fields in internal/config and update its unit tests.` |
+| `code-reviewer` | Read-only | None | `Review internal/policy for logic bugs, race conditions, and edge cases.` |
+| `security-auditor` | Read-only | None | `Audit internal/httpapi for broken access control, SSRF, path traversal, and secret leaks.` |
+| `debugger` | Read-only | None | `Trace how generation cancellation propagates from HTTP handler to the model stream.` |
+| `test-writer` | Read + `write_file` | Every write | `Write focused unit tests covering boundary and error paths in internal/guardrails.` |
+| `refactorer` | Read + `write_file` | Every write | `Simplify duplicated validation helpers in internal/httpapi without changing behavior.` |
+| `architect` | Read-only | None | `Explain trust boundaries between gateway, doc-runner, workspace-runner, and host-bridge.` |
+| `explorer` | Read-only | None | `Where are authentication sessions, MFA, and passkeys implemented? Cite exact file:line paths.` |
+| `doc-writer` | Read + `write_file` | Every write | `Document all environment variables loaded by internal/config/config.go.` |
+| `sql-reviewer` | Read-only | None | `Review migrations/ and internal/store for missing indexes, lock risks, and cascade behavior.` |
+| `devops-reviewer` | Read-only | None | `Audit compose.yaml and Dockerfiles for container hardening, capabilities, and memory limits.` |
+| `researcher` | Read + `web.fetch` | Every fetch | `Fetch https://ollama.com/library/qwen3.5 and summarize its context length and capabilities.` |
+
+### CLI Examples (Ollama, Claude, and OpenAI)
+
+```bash
+# List all 12 built-in agents
+go run ./cmd/agent -list
+
+# Run with local Ollama
+go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for bugs"
+
+# Run with Anthropic Claude API key
+ANTHROPIC_API_KEY=sk-ant-... go run ./cmd/agent -agent security-auditor -model anthropic/claude-opus-5-6 -workspace . "audit internal/httpapi for SSRF or auth bypass"
+
+# Run with OpenAI API key
+OPENAI_API_KEY=sk-proj-... go run ./cmd/agent -agent architect -model openai/gpt-6.2-sol -workspace . "compare options for adding persistent agent checkpoints"
+```
+
+---
+
+## 6. Create Studio: Images, Photo Edits, Styles, Remix, GIFs & Video
+
+Set up native Apple Silicon engines once on your Mac:
+
+```bash
+bash host/engines.sh          # FLUX.2 Klein, Z-Image Turbo, Whisper (~9.7 GB)
+bash host/engines.sh video    # Wan 2.1 GIFs & 5s videos (~6.5 GB)
+./.start.sh
+```
+
+| Use Case | Example Command |
+| --- | --- |
+| Single image | `/generate-image a calm alpine lake at dawn, warm watercolor, soft mist` |
+| Image set (up to 6) | `/generate-image 4 images of Tokyo street corners at night in rain, 35mm film` |
+| Edit an attached photo | *(attach photo)* `/generate-image make the background a sunlit Mediterranean courtyard` |
+| Natural-language photo edit | *(attach photo)* `remove the sign in the background and brighten the sky` |
+| Match style of 1–4 examples | *(attach 1–4 examples)* `/style-images 3 images of a mountain lighthouse` |
+| Remix content into a new theme | *(attach 1–4 screenshots or paste link)* `/remix-images 4 images, vintage Swiss travel poster` |
+| Looping GIFs (up to 3) | `/generate-gifs 2 GIFs of a red paper boat gently rocking on calm water, fixed camera, still background` |
+| 5s portrait video (480×832) | `/generate-video warm steam rising slowly from a ceramic coffee cup by a rainy window` |
+
+> **Tip:** `/style-images` and `/remix-images` use your chosen vision-capable chat model (Ollama `qwen3.5:4b`, OpenAI, or Claude) to analyze the examples, then render locally without copying faces or logos. See [docs/images.md](images.md).
+
+---
+
+## 7. Instagram Carousel Studio (`/carousel`)
+
+Open **Create → Carousel Studio** in the PWA, **+ → Instagram carousel** in Classic, or visit `http://localhost:5210/carousel`.
+
+- Draft 2–6 slides from:
+  1. **My brief or source notes** — drafted with any selected **Ollama**, **OpenAI**, or **Claude** model.
+  2. **Trending news (Google Trends)** — fetches regional RSS headlines (`CAROUSEL_NEWS_REGION`).
+  3. **X trends** — fetches configured location trends (`CAROUSEL_X_WOEID` + `CAROUSEL_X_BEARER_TOKEN`).
+- Customize **Editorial**, **Lined notebook**, **Midnight**, or **Minimal** themes and colors with zero extra model calls, then export numbered **1080 × 1350 PNG** slides. See [docs/carousel.md](carousel.md).
+
+### Example Brief
+
+```text
+5 practical habits for safer Go microservices for backend engineers:
+1. Context timeouts on every outbound call
+2. Strict JSON decoding (DisallowUnknownFields)
+3. Parameterized SQL queries
+4. Race detector in CI
+5. Least-privilege containers with cap_drop ALL
+```
+
+---
+
+## 8. Post with Buffer (MCP OAuth)
+
+1. Open **Plugins** → **Buffer** → **Connect** and sign in with OAuth.
+2. Click any image or GIF in a saved chat → **Post**.
+3. Pick your social channel, write your caption, attach additional images from the message if desired, and choose **Save as a draft** or **Add to the queue**.
+
+**Security boundary:** Only a human clicking **Post** can publish. No LLM or agent can invoke Buffer. See [docs/buffer.md](buffer.md).
+
+---
+
+## 9. Space, Projects, Plugins, Dot Notifications, Voice & Search
+
+- **Space**: Upload reusable reference documents (specs, API contracts, style guides) available across multiple chats.
+- **Projects**: Group related conversations with shared custom instructions and Space files.
+- **Plugins & Connectors**: Manage per-tool policies (`Read-only`, `Ask`, `Blocked`) and connect Buffer.
+- **Dot**: View workspace alerts and notes (unread count badge appears on the **More** tab in the PWA).
+- **Voice Input & Read Aloud**: Click the microphone in the Classic composer to dictate locally via `whisper.cpp`, or play replies aloud.
+- **Full-Text Search**: Search across all saved chat messages from the Chats sidebar/list.
+- **Logs**: Inspect recent app errors (admin view) and your own sign-ins, security events, and agent step audit trail.
+
+---
+
+## 10. Security, Two-Step Verification, PWA Install & Remote Access
+
+- **Two-Step Verification (Settings → Security)**: Add a TOTP authenticator app and/or Passkeys (Touch ID, Face ID, or hardware security key) and store your 10 one-time recovery codes. Use `http://localhost:5210` (not `127.0.0.1`) or HTTPS for passkeys.
+- **Install PWA on Mac Dock**: Visit `http://localhost:5210/app/` → Safari (**File → Add to Dock**) or Chrome (install icon in address bar).
+- **Install PWA on iPhone**:
+  - **At home (private Wi-Fi HTTPS)**: `bash host/https.sh && ./.start.sh --build`, AirDrop `secrets/tls/ca.crt` to your iPhone, enable trust in **Settings → General → About → Certificate Trust Settings**, then Safari **Share → Add to Home Screen**.
+  - **Anywhere (Cloudflare Tunnel)**: Create a Cloudflared tunnel + Cloudflare Access email policy, then `bash host/tunnel.sh https://chat.example.com && ./.start.sh --build`.
+  - Full walkthrough: [docs/phone.md](phone.md).
+
+---
+
+## 11. Frequently Asked Questions (FAQs)
+
+### Do my local Ollama chats leave my Mac if I add an OpenAI or Claude API key?
+No. Only requests explicitly using a `provider/model` name (e.g., `openai/gpt-6.2-sol`, `anthropic/claude-opus-5-6`) are sent to that cloud provider. Local models stay on `127.0.0.1:11434`.
+
+### Can I mix Ollama, OpenAI, and Claude in the same chat or across different agent runs?
+Yes. Switch models in the composer anytime, click **Answer again → Use <other model>** to compare replies side-by-side, and select any local or cloud model per run in **Agents** (`/app/agents`, Classic Agents, or `cmd/agent -model ...`).
+
+### Why does an agent pause for approval, and what does "Tainted" mean?
+Read-only tools run inside a network-less sandbox without interruption. Every `write_file` and `web.fetch` requires explicit human approval bound to the exact arguments and action digest (and frees the GPU lane while waiting). If an agent reads external web data, it is marked **Tainted** to defend against indirect prompt injection by forcing strict approval on sensitive follow-up steps.
+
+### Why does Agents say "Workspace runner is not active"?
+Workspace agents require the `workspace-runner` container started by `./.start.sh` (without `--no-profiles`). On cloud servers like Railway without a local workspace mount, use Chat slash commands (`/code-review`, `/security-review`, `/debug`, etc.) or run `go run ./cmd/agent` locally with your API key.
+
+### How do I cap OpenAI / Claude API costs?
+Set `CLOUD_MODELS` to allow only specific models, lower `CLOUD_CONTEXT_TOKENS` (default `128000`), keep `SETUP_TOKEN` set on any network-exposed gateway, and configure a monthly spending cap in your provider dashboard.
+
+### What is the difference between `/app/` (PWA) and `/` (Classic)?
+Both share the exact same database, session, and APIs. `/app/` is the installable React/TypeScript PWA with native Chats, Streaming, Attachments, Search, Sharing, Agents, and Guide & FAQs. Create (images/GIFs/video), Space, Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a **Back to the app** link.
+
+### Does the PWA cache my private chats offline?
+No. The service worker (`web/src/sw.ts`) caches only static build assets — never `/api/*`, messages, uploads, or files. Signing out deletes the app cache too.
+
+### Why don't passkeys work on `http://127.0.0.1:5210`?
+WebAuthn forbids passkeys on bare IP addresses. Use `http://localhost:5210` on your Mac or your `https://` address on iPhone.
+
+### How do I view local password-reset emails?
+Start with `./.start.sh --mailpit-ui` (or `compose.mailpit-ui.yaml`), open `http://127.0.0.1:18025`, then return to `docker compose up -d` when finished so Mailpit is closed again.
+
+### How do I troubleshoot common errors?
+- **`refused the API key` (401)**: Check the exact environment variable named in the message (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.).
+- **`does not offer this model` (404)**: Choose another model or verify `DEFAULT_MODEL`.
+- **`out of credit or over its limit` (402/429)**: Add credit or check rate limits in your provider console.
+- **`host not allowed` (421)**: Set `PUBLIC_URL` (or redeploy on Railway after changing your domain).
+- **Run full health diagnostics**: `bash host/doctor.sh`.

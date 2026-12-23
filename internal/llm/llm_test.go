@@ -200,6 +200,30 @@ func TestAnthropic_StartsWithAUserMessage(t *testing.T) {
 	}
 }
 
+func TestAnthropic_MergesConsecutiveSameRoleMessages(t *testing.T) {
+	msgs := anthropicMessages([]ollama.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: ""}, // deleted or empty
+		{Role: "user", Content: "second"},
+		{Role: "assistant", ToolCalls: []ollama.ToolCall{{Function: ollama.ToolCallFunction{Name: "read", Arguments: json.RawMessage(`{"path":"a"}`)}}}},
+		{Role: "tool", ToolName: "read", Content: "file body"},
+		{Role: "assistant", Content: ""}, // empty repair turn
+		{Role: "user", Content: "That reply was rejected."},
+		{Role: "assistant", Content: "part 1"},
+		{Role: "assistant", Content: "part 2"},
+	})
+	raw, err := json.Marshal(msgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantJSON(t, "merged messages", decode(t, string(raw)), `[
+		{"role":"user","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]},
+		{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"read","input":{"path":"a"}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"file body"},{"type":"text","text":"That reply was rejected."}]},
+		{"role":"assistant","content":[{"type":"text","text":"part 1"},{"type":"text","text":"part 2"}]}
+	]`)
+}
+
 func TestAnthropic_StopReasons(t *testing.T) {
 	for reason, want := range map[string]string{"max_tokens": "length", "model_context_window_exceeded": "length", "refusal": "refusal"} {
 		f := &fake{replies: []func(http.ResponseWriter){events(

@@ -38,6 +38,8 @@ const PATHS = {
   'file': <><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></>,
   'logs': <><path d="M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01"/></>,
   'finger': <><path d="M12 11v3a10 10 0 01-1.2 5M8.5 20.5A14 14 0 008.8 14v-3a3.2 3.2 0 016.4 0v2.5a17 17 0 01-.9 6M5.5 17.5a14 14 0 00.3-3.5v-3a6.2 6.2 0 0111.1-3.8M18.2 11v3a20 20 0 01-.4 4"/></>,
+  'book': <><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></>,
+  'shield': <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></>,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

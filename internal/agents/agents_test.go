@@ -4,13 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/agent"
+	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/workspace"
 )
@@ -219,4 +226,234 @@ func (blockingModel) ContextLength(context.Context, string) (int, error) { retur
 func (blockingModel) ChatStream(ctx context.Context, _ ollama.ChatRequest, _ func(ollama.ChatChunk) error) error {
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+func TestManager_RejectsOverlongModelName(t *testing.T) {
+	m, _, _ := newManager(t, nil)
+	if _, err := m.Start("me", "explorer", "check", strings.Repeat("a", maxModelName+1)); !errors.Is(err, ErrInvalidModel) {
+		t.Fatalf("got %v, want ErrInvalidModel", err)
+	}
+}
+
+func TestRun_WorksWithOllamaOpenAIAndClaudeThroughRouter(t *testing.T) {
+	type providerCase struct {
+		name     string
+		protocol string
+		model    string
+		replies  []func(w http.ResponseWriter, body map[string]any)
+	}
+
+	sse := func(w http.ResponseWriter, lines ...string) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, l := range lines {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", l)
+		}
+	}
+
+	cases := []providerCase{
+		{
+			name:  "ollama",
+			model: "qwen3.5:4b",
+			replies: []func(http.ResponseWriter, map[string]any){
+				// Turn 1: rejected unknown tool call -> triggers repair retry
+				func(w http.ResponseWriter, _ map[string]any) {
+					_, _ = io.WriteString(w, `{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"nonexistent","arguments":{}}}]},"done":true,"eval_count":5}`+"\n")
+				},
+				// Turn 1 repair: valid write_file -> triggers HITL approval
+				func(w http.ResponseWriter, _ map[string]any) {
+					_, _ = io.WriteString(w, `{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"write_file","arguments":{"path":"out.txt","content":"from-ollama"}}}]},"done":true,"eval_count":10}`+"\n")
+				},
+				// Turn 2: final answer
+				func(w http.ResponseWriter, _ map[string]any) {
+					_, _ = io.WriteString(w, `{"message":{"role":"assistant","content":"Done via Ollama"},"done":true,"eval_count":6}`+"\n")
+				},
+			},
+		},
+		{
+			name:     "openai",
+			protocol: config.ProtocolOpenAI,
+			model:    "openai/gpt-6.2-sol",
+			replies: []func(http.ResponseWriter, map[string]any){
+				func(w http.ResponseWriter, _ map[string]any) {
+					sse(w,
+						`{"type":"response.output_item.done","item":{"type":"function_call","name":"nonexistent","arguments":"{}"}}`,
+						`{"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":5}}}`)
+				},
+				func(w http.ResponseWriter, _ map[string]any) {
+					sse(w,
+						`{"type":"response.output_item.done","item":{"type":"function_call","name":"write_file","arguments":"{\"path\":\"out.txt\",\"content\":\"from-openai\"}"}}`,
+						`{"type":"response.completed","response":{"usage":{"input_tokens":30,"output_tokens":10}}}`)
+				},
+				func(w http.ResponseWriter, _ map[string]any) {
+					sse(w,
+						`{"type":"response.output_text.delta","delta":"Done via OpenAI"}`,
+						`{"type":"response.completed","response":{"usage":{"input_tokens":40,"output_tokens":6}}}`)
+				},
+			},
+		},
+		{
+			name:     "anthropic",
+			protocol: config.ProtocolAnthropic,
+			model:    "anthropic/claude-opus-5-6",
+			replies: []func(http.ResponseWriter, map[string]any){
+				func(w http.ResponseWriter, body map[string]any) {
+					assertAlternatingRoles(t, body)
+					sse(w,
+						`{"type":"message_start","message":{"usage":{"input_tokens":20}}}`,
+						`{"type":"content_block_start","content_block":{"type":"tool_use","name":"nonexistent"}}`,
+						`{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{}"}}`,
+						`{"type":"content_block_stop"}`,
+						`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
+						`{"type":"message_stop"}`)
+				},
+				func(w http.ResponseWriter, body map[string]any) {
+					assertAlternatingRoles(t, body)
+					sse(w,
+						`{"type":"message_start","message":{"usage":{"input_tokens":30}}}`,
+						`{"type":"content_block_start","content_block":{"type":"tool_use","name":"write_file"}}`,
+						`{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"path\":\"out.txt\",\"content\":\"from-anthropic\"}"}}`,
+						`{"type":"content_block_stop"}`,
+						`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":10}}`,
+						`{"type":"message_stop"}`)
+				},
+				func(w http.ResponseWriter, body map[string]any) {
+					assertAlternatingRoles(t, body)
+					sse(w,
+						`{"type":"message_start","message":{"usage":{"input_tokens":40}}}`,
+						`{"type":"content_block_delta","delta":{"type":"text_delta","text":"Done via Claude"}}`,
+						`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":6}}`,
+						`{"type":"message_stop"}`)
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			step := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					if strings.HasSuffix(r.URL.Path, "/api/ps") {
+						_, _ = io.WriteString(w, `{"models":[{"name":"qwen3.5:4b","context_length":8192}]}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"data":[{"id":"claude-opus-5-6","max_input_tokens":200000,"max_tokens":8192},{"id":"gpt-6.2-sol"}]}`)
+					return
+				}
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				idx := step
+				step++
+				mu.Unlock()
+				if idx >= len(tc.replies) {
+					t.Errorf("unexpected extra request #%d", idx)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				tc.replies[idx](w, body)
+			}))
+			defer srv.Close()
+
+			cfg := config.Config{DefaultModel: tc.model, CloudContextTokens: 64000}
+			if tc.protocol == "" {
+				cfg.OllamaBaseURL = srv.URL
+			} else {
+				cfg.ModelAPIs = []config.ModelAPI{{
+					ID: tc.name, Name: strings.ToUpper(tc.name), Protocol: tc.protocol,
+					BaseURL: srv.URL + "/v1", Key: "test-key", KeyVar: strings.ToUpper(tc.name) + "_API_KEY",
+				}}
+			}
+			router, err := llm.New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sb, err := workspace.NewSandbox(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sb.Close()
+
+			mgr := NewManager(router, tc.model, admission.NewController(4), workspace.Local{Sandbox: sb}, nil, nil)
+			defer mgr.Shutdown()
+
+			v, err := mgr.Start("me", "engineer", "write out.txt", tc.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := pendingApproval(t, mgr, v.ID)
+			if p.Tool != ToolWriteFile {
+				t.Fatalf("pending tool = %s, want write_file", p.Tool)
+			}
+			if err := mgr.Decide("me", v.ID, p.StepID, p.ActionDigest, true); err != nil {
+				t.Fatal(err)
+			}
+			v, err = mgr.Wait("me", v.ID)
+			if err != nil || v.State != agent.StateDone {
+				t.Fatalf("state=%s halt=%q err=%v", v.State, v.HaltReason, err)
+			}
+			got, _, err := sb.ReadFile("out.txt")
+			if err != nil || got != "from-"+tc.name {
+				t.Fatalf("file content=%q err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestRun_SurfacesCloudAPIErrorMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"type":"authentication_error","message":"invalid key"}}`)
+	}))
+	defer srv.Close()
+
+	cfg := config.Config{
+		DefaultModel:       "anthropic/claude-opus-5-6",
+		CloudContextTokens: 64000,
+		ModelAPIs: []config.ModelAPI{{
+			ID: "anthropic", Name: "Anthropic", Protocol: config.ProtocolAnthropic,
+			BaseURL: srv.URL + "/v1", Key: "bad-key", KeyVar: "ANTHROPIC_API_KEY",
+		}},
+	}
+	router, err := llm.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := workspace.NewSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sb.Close()
+
+	mgr := NewManager(router, cfg.DefaultModel, admission.NewController(4), workspace.Local{Sandbox: sb}, nil, nil)
+	defer mgr.Shutdown()
+
+	v, err := mgr.Start("me", "explorer", "check auth", cfg.DefaultModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ = mgr.Wait("me", v.ID)
+	if v.State != agent.StateHalted || !strings.Contains(v.HaltReason, "ANTHROPIC_API_KEY") {
+		t.Fatalf("expected actionable API key error, got state=%s halt=%q", v.State, v.HaltReason)
+	}
+}
+
+func assertAlternatingRoles(t *testing.T, body map[string]any) {
+	t.Helper()
+	msgs, ok := body["messages"].([]any)
+	if !ok || len(msgs) == 0 {
+		t.Fatalf("missing messages in Anthropic request: %v", body)
+	}
+	prev := ""
+	for i, raw := range msgs {
+		role, _ := raw.(map[string]any)["role"].(string)
+		if i == 0 && role != "user" {
+			t.Errorf("first Anthropic message role = %q, want user", role)
+		}
+		if role == prev {
+			t.Errorf("consecutive %q messages at index %d: %v", role, i, msgs)
+		}
+		prev = role
+	}
 }

@@ -23,6 +23,7 @@
   <a href="#-high-level-design-hld">High-Level Design</a> •
   <a href="#-quick-start">Quick Start</a> •
   <a href="#-built-in-agents">Agents</a> •
+  <a href="docs/guide.md">Guide &amp; FAQs</a> •
   <a href="#%EF%B8%8F-configuration">Configuration</a> •
   <a href="#-development--testing">Development</a>
 </p>
@@ -46,7 +47,7 @@
 | --- | --- |
 | 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
 | 🎨 **Embedded UI** | The classic page is one HTML/CSS/JS file (`internal/httpapi/ui.html`), embedded in the Go gateway binary and locked down with a SHA-256 Content Security Policy. |
-| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. It has sign-in and chat; the rest opens in the classic page for now. [Use it on your iPhone](docs/phone.md). |
+| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. Includes sign-in, streaming chat, native **Agents** (Ollama, OpenAI & Claude), and an interactive **Guide & FAQs** (`/app/guide`). [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
 | 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
 | 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
@@ -397,6 +398,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 
 ## 📚 Additional Docs & License
 
+- [docs/guide.md](docs/guide.md) — Complete Web & PWA user guide with examples for every feature (Ollama, OpenAI & Claude) and FAQs.
 - [CLAUDE.md](CLAUDE.md) — Engineering rules, model-call constraints, and trust boundaries.
 - [docs/images.md](docs/images.md) — Pictures, styles and GIFs: commands, numbers and prompts.
 - [docs/buffer.md](docs/buffer.md) — Connect Buffer and post.

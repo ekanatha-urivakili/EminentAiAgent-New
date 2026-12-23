@@ -95,7 +95,13 @@ func ReadStyle(ctx context.Context, m Model, ctrl *admission.Controller, model s
 				return s, nil
 			}
 		}
-		req.Messages = append(slices.Clone(msgs), ollama.Message{Role: "user", Content: "The previous reply was not complete. Send the JSON again with every field filled in."})
+		prev := strings.TrimSpace(reply)
+		if prev == "" {
+			prev = "[empty reply]"
+		}
+		req.Messages = append(slices.Clone(msgs),
+			ollama.Message{Role: "assistant", Content: clip(prev, 1000)},
+			ollama.Message{Role: "user", Content: "The previous reply was not complete. Send the JSON again with every field filled in."})
 	}
 	return Style{}, ErrNoStyle
 }

@@ -20,7 +20,9 @@ func TestReadStyle_RepairsOnceAndKeepsTheSubjectFirst(t *testing.T) {
 	if got := s.Prompt(" A red bicycle "); got != want {
 		t.Errorf("got %q", got)
 	}
-	if len(m.reqs) != 2 || len(m.reqs[1].Messages) != 3 || len(m.reqs[1].Messages[1].Images) != 1 || m.reqs[0].Model != "vision" {
+	if len(m.reqs) != 2 || len(m.reqs[1].Messages) != 4 ||
+		m.reqs[1].Messages[1].Role != "user" || m.reqs[1].Messages[2].Role != "assistant" || m.reqs[1].Messages[3].Role != "user" ||
+		len(m.reqs[1].Messages[1].Images) != 1 || m.reqs[0].Model != "vision" {
 		t.Errorf("unexpected requests %+v", m.reqs)
 	}
 }
