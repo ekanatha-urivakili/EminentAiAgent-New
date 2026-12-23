@@ -197,6 +197,9 @@ func (d *DB) DeleteConversation(ctx context.Context, userID, convID uuid.UUID) e
 		return fmt.Errorf("begin delete conversation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockForDelete(ctx, tx, userID, &convID); err != nil {
+		return err
+	}
 
 	var uploadIDs []string
 	err = tx.QueryRow(ctx, `
@@ -266,6 +269,9 @@ func (d *DB) DeleteAllConversations(ctx context.Context, userID uuid.UUID) error
 		return fmt.Errorf("begin delete all conversations: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockForDelete(ctx, tx, userID, nil); err != nil {
+		return err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM conversations WHERE user_id = $1`,
 		`DELETE FROM uploads WHERE user_id = $1`,
@@ -276,6 +282,20 @@ func (d *DB) DeleteAllConversations(ctx context.Context, userID uuid.UUID) error
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// lockForDelete locks the branches of a chat, or of all chats of the user, before the chats themselves.
+// FinishTurn takes the two in this order, so a reply that ends now cannot deadlock with the delete.
+func lockForDelete(ctx context.Context, tx pgx.Tx, userID uuid.UUID, convID *uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		SELECT 1 FROM branches b JOIN conversations c ON c.id = b.conversation_id
+		 WHERE c.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
+		 ORDER BY b.id FOR UPDATE OF b
+	`, userID, convID)
+	if err != nil {
+		return fmt.Errorf("lock branches: %w", err)
+	}
+	return nil
 }
 
 // GetBranchPath loads the ordered root-to-head message ancestry for a branch via recursive CTE.
