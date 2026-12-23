@@ -159,7 +159,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	if _, ok := s.hosts[strings.ToLower(strings.Trim(host, "[]"))]; !ok {
+	// A hosting platform checks /livez under a name of its own. That answer holds nothing worth protecting.
+	if _, ok := s.hosts[strings.ToLower(strings.Trim(host, "[]"))]; !ok && r.URL.Path != "/livez" {
 		writeJSON(w, http.StatusMisdirectedRequest, map[string]string{"error": "host not allowed"})
 		return
 	}
@@ -313,11 +314,14 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 
-	ollamaStatus := "ok"
+	modelStatus, modelService := "ok", "Ollama"
 	if s.ollama != nil {
 		if err := s.ollama.Health(ctx); err != nil {
-			ollamaStatus = "unavailable"
+			modelStatus = "unavailable"
 		}
+	}
+	if b, ok := s.ollama.(interface{ Backend() string }); ok {
+		modelService = b.Backend()
 	}
 	pgStatus := "unconfigured"
 	if s.db != nil {
@@ -332,18 +336,19 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		redisStatus = "ok"
 	}
 
-	// PostgreSQL is required. Ollama and Redis outages only degrade the service.
+	// PostgreSQL is required. Model and Redis outages only degrade the service.
 	code, status := http.StatusOK, "ready"
 	if pgStatus == "unavailable" {
 		code, status = http.StatusServiceUnavailable, "unavailable"
-	} else if ollamaStatus != "ok" {
+	} else if modelStatus != "ok" {
 		status = "degraded"
 	}
 	writeJSON(w, code, map[string]any{
 		"status":        status,
 		"postgres":      pgStatus,
 		"redis":         redisStatus,
-		"ollama":        ollamaStatus,
+		"ollama":        modelStatus, // the service named in model_service
+		"model_service": modelService,
 		"default_model": s.cfg.DefaultModel,
 		"queue_depth":   s.ctrl.QueueDepth(),
 	})

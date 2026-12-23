@@ -1,4 +1,4 @@
-// Command agent runs a local EminentAI agent against a directory, using native Ollama.
+// Command agent runs an EminentAI agent against a directory, using native Ollama or a cloud model API.
 //
 //	go run ./cmd/agent -list
 //	go run ./cmd/agent -agent code-reviewer "review internal/policy for bugs"
@@ -21,7 +21,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/agent"
 	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/config"
-	"github.com/eminentai/eminentai-local/internal/ollama"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/webtools"
 	"github.com/eminentai/eminentai-local/internal/workspace"
 )
@@ -39,7 +39,7 @@ func run() error {
 	cfg := config.Load()
 	agentID := flag.String("agent", "explorer", "agent to run (see -list)")
 	dir := flag.String("workspace", ".", "directory the agent may read, and write with your approval")
-	model := flag.String("model", cfg.DefaultModel, "Ollama model")
+	model := flag.String("model", cfg.DefaultModel, "Ollama model, or provider/model when that provider's API key is set")
 	list := flag.Bool("list", false, "list available agents")
 	flag.Parse()
 
@@ -56,11 +56,15 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	client := ollama.NewClient(cfg.OllamaBaseURL)
-	healthCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	cfg.DefaultModel = *model
+	client, err := llm.New(cfg)
+	if err != nil {
+		return err
+	}
+	healthCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := client.Health(healthCtx); err != nil {
-		return fmt.Errorf("%w (is Ollama running?)", err)
+		return fmt.Errorf("%s is not ready: %w", client.Backend(), err)
 	}
 	sb, err := workspace.NewSandbox(*dir)
 	if err != nil {

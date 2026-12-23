@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/routing"
 )
@@ -30,7 +31,7 @@ const (
 	StatusInterrupted     Status = "interrupted"
 )
 
-// Streamer abstracts Ollama streaming for clean unit testing and dependency injection.
+// Streamer abstracts model streaming for clean unit testing and dependency injection.
 type Streamer interface {
 	ChatStream(ctx context.Context, req ollama.ChatRequest, onChunk func(ollama.ChatChunk) error) error
 }
@@ -345,8 +346,14 @@ func (m *Manager) stream(ctx context.Context, g *Generation, req StartRequest, d
 		}
 		return nil
 	})
+	if err == nil && final.DoneReason == "length" {
+		g.appendDelta("token", &g.content, cutOffNote)
+	}
 	return final, err
 }
+
+// cutOffNote is part of the reply, so that it is still there when the chat is opened again.
+const cutOffNote = "\n\n*[The reply stops here because the model reached its output limit.]*"
 
 // checkpoint saves the partial reply periodically until the returned function is called.
 func (g *Generation) checkpoint(rec Recorder) (stop func()) {
@@ -400,6 +407,7 @@ func (m *Manager) finish(g *Generation, rec Recorder, final ollama.ChatChunk, er
 	cancelRequested, ttft := g.status == StatusCancelRequested, g.ttft
 	g.mu.RUnlock()
 
+	var apiErr *llm.Error
 	status, errMsg := StatusCompleted, ""
 	switch {
 	case err == nil: // the model finished, even if a cancel arrived at the same moment
@@ -410,6 +418,9 @@ func (m *Manager) finish(g *Generation, rec Recorder, final ollama.ChatChunk, er
 	case errors.Is(err, ollama.ErrUnreachable):
 		slog.Warn("ollama_unreachable", "generation", g.ID, "error", err)
 		status, errMsg = StatusFailed, ollama.ErrUnreachable.Error()
+	case errors.As(err, &apiErr):
+		slog.Warn("model_api_failed", "generation", g.ID, "error", apiErr)
+		status, errMsg = StatusFailed, apiErr.UserMessage()
 	default:
 		status, errMsg = StatusFailed, err.Error()
 	}

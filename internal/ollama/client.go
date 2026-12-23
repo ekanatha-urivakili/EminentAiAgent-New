@@ -287,6 +287,7 @@ func (c *Client) ReleaseModels(ctx context.Context) error {
 type ModelInfo struct {
 	Name         string   `json:"name"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	Provider     string   `json:"provider,omitempty"` // the company that runs a cloud model; empty for a local one
 }
 
 // ListModels returns installed models that can drive chat. Image-only models (for example

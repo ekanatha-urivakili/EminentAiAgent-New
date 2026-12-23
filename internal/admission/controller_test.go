@@ -95,3 +95,29 @@ func TestController_CancelWhileQueuedDoesNotLeakLane(t *testing.T) {
 	}
 	next.Release()
 }
+
+func TestController_SeveralLanes(t *testing.T) {
+	ctrl := NewController(2)
+	ctrl.SetLanes(2)
+	ctx := context.Background()
+	first, err1 := ctrl.Acquire(ctx, PriorityInteractive)
+	second, err2 := ctrl.Acquire(ctx, PriorityInteractive)
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if _, err := ctrl.Acquire(short, PriorityInteractive); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a third lane was granted: %v", err)
+	}
+	first.Release()
+	third, err := ctrl.Acquire(ctx, PriorityInteractive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Release()
+	third.Release()
+	if ctrl.active != 0 {
+		t.Errorf("%d lanes leaked", ctrl.active)
+	}
+}

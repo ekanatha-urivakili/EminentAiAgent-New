@@ -12,7 +12,7 @@ const activityLimit = 200
 // happened. Anything not listed here is for the admin only.
 var memberEvents = map[string]bool{
 	"gateway_starting": true, "postgres_ready_and_migrated": true, "interrupted_generations_recovered": true,
-	"ollama_unreachable": true, "list_models_failed": true, "context_length_failed": true,
+	"ollama_unreachable": true, "model_api_failed": true, "list_models_failed": true, "context_length_failed": true,
 	"image_generation_failed": true, "video_generation_failed": true, "image_engine_status_failed": true, "image_engine_stop_failed": true,
 	"chat_model_release_failed": true, "transcription_failed": true, "document_read_failed": true,
 	"data_key_invalid": true, "generation_save_failed": true, "generation_checkpoint_failed": true,

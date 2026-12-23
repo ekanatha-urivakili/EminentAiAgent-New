@@ -1,14 +1,20 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/admission"
+	"github.com/eminentai/eminentai-local/internal/config"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 )
 
@@ -97,5 +103,50 @@ func TestRing_FreshSubscriberSeesGap(t *testing.T) {
 	defer unsub()
 	if !gap || len(replay) != 4 {
 		t.Fatalf("gap=%v replay=%d", gap, len(replay))
+	}
+}
+
+func TestManager_CloudErrorReachesTheUserButNotTheLog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"cannot use this text","type":"invalid_request_error"}}`))
+	}))
+	defer srv.Close()
+	models, err := llm.New(config.Config{DefaultModel: "p/m", ModelAPIs: []config.ModelAPI{{ID: "p", Name: "P", Protocol: config.ProtocolCompat, BaseURL: srv.URL}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(old)
+
+	m := NewManager(models, admission.NewController(4), time.Minute, 16)
+	req := request("a", "k", "hi")
+	req.Model = "p/m"
+	g, _, err := m.Start(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Wait()
+	if s := g.Snapshot(); s.Status != StatusFailed || !strings.Contains(s.Error, "cannot use this text") {
+		t.Errorf("got %+v", s)
+	}
+	if !strings.Contains(log.String(), "model_api_failed") || strings.Contains(log.String(), "cannot use") {
+		t.Errorf("log: %s", log.String())
+	}
+}
+
+func TestManager_SaysThatAReplyWasCutOff(t *testing.T) {
+	m := NewManager(funcStreamer(func(_ context.Context, emit func(ollama.ChatChunk) error) error {
+		return emit(ollama.ChatChunk{Message: ollama.Message{Content: "partial"}, Done: true, DoneReason: "length"})
+	}), admission.NewController(4), time.Minute, 16)
+	g, _, err := m.Start(request("a", "k", "hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Wait()
+	if s := g.Snapshot(); s.Status != StatusCompleted || s.Content != "partial"+cutOffNote {
+		t.Errorf("got %+v", s)
 	}
 }

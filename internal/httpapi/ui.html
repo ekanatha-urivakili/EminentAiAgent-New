@@ -1036,7 +1036,7 @@
         <div class="scroll" id="scroll">
           <div class="empty" id="empty">
             <h1 id="greeting">What can I help with?</h1>
-            <p id="greetSub">Chats stay on your own hardware.</p>
+            <p id="greetSub"></p>
           </div>
           <div class="thread" id="thread" aria-live="off"></div>
         </div>
@@ -2121,6 +2121,8 @@
       if (pref && state.models.includes(pref)) return pref;
       return state.defaultModel || state.models[0] || '';
     }
+    const modelProvider = (model) => state.providers?.get(model) || ''; // empty for a model on this machine
+    const modelLabel = (model) => modelProvider(model) ? model.slice(model.indexOf('/') + 1) : model;
     function modelCan(model, what) {
       const caps = state.caps.get(model);
       return !caps || !caps.length || caps.includes(what);
@@ -2131,8 +2133,9 @@
         state.models = d.models || [];
         state.defaultModel = d.default || '';
         state.caps = new Map((d.installed || []).map((m) => [m.name, m.capabilities || []]));
+        state.providers = new Map((d.installed || []).map((m) => [m.name, m.provider || '']));
         state.images = !!d.images; state.imageModels = d.image_models || []; state.photoEdit = d.photo_edit ? { match: new RegExp(d.photo_edit.match, 'i'), except: new RegExp(d.photo_edit.except, 'i') } : null; state.voice = !!d.voice; state.video = !!d.video;
-      } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.images = false; state.imageModels = []; state.voice = false; }
+      } catch (_) { state.models = []; state.defaultModel = ''; state.caps = new Map(); state.providers = new Map(); state.images = false; state.imageModels = []; state.voice = false; }
       renderModelControls();
     }
     async function loadSkills() {
@@ -2146,7 +2149,8 @@
       show($('micBtn'), !!navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in window);
       $('voiceState').textContent = state.voice ? 'Ready. Use the microphone in the message box.' : 'Not set up. Run host/engines.sh, then ./.start.sh.';
       const current = currentModel();
-      $('modelName').textContent = current || 'Default';
+      $('modelName').textContent = modelLabel(current) || 'Default';
+      updateEmptyHeading(); // it says where messages go
       const thinks = modelCan(current, 'thinking');
       if (!thinks) state.think = false;
       $('modelEffort').textContent = state.think ? 'Think' : '';
@@ -2712,13 +2716,14 @@
       updateEmptyHeading();
     }
     function updateEmptyHeading() {
+      const provider = modelProvider(currentModel());
       if (state.temporary) {
         $('greeting').textContent = 'Temporary chat';
-        $('greetSub').textContent = "This chat can reference memory, plugins, and custom instructions, but it won't appear in your history";
+        $('greetSub').textContent = "This chat can reference memory, plugins, and custom instructions, but it won't appear in your history" + (provider ? `. ${provider} still receives your messages` : '');
       } else {
         const first = (state.profile.display_name || '').trim().split(/\s+/)[0];
         $('greeting').textContent = first ? `Hi ${first}, what can I help with?` : 'What can I help with?';
-        $('greetSub').textContent = 'Chats stay on your own hardware.';
+        $('greetSub').textContent = provider ? `Your messages are sent to ${provider} for a reply.` : state.models.length ? 'Chats stay on your own hardware.' : '';
       }
     }
     function updatePersonalizedUI() {
@@ -3135,12 +3140,14 @@
       e.stopPropagation();
       if (openMenuEl && $('modelPillBtn').getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
       await loadModels(); // models may have been installed, or Ollama started, since the page opened
-      if (!state.models.length) { toast('No models installed yet. Pull one with Ollama.'); return; }
+      if (!state.models.length) { toast('No models yet. Pull one with Ollama, or set an API key on the server.'); return; }
       const current = currentModel();
+      const grouped = [...state.models].sort((a, b) => !!modelProvider(a) - !!modelProvider(b) || modelProvider(a).localeCompare(modelProvider(b)));
       const items = [
-        { label: 'Default', hint: state.defaultModel || current, check: !state.prefs.default_model || state.prefs.default_model === state.defaultModel, run: () => { updatePrefs({ default_model: state.defaultModel }); renderModelControls(); } },
-        ...state.models.map((m) => ({
-          label: m,
+        { label: 'Default', hint: modelLabel(state.defaultModel || current), check: !state.prefs.default_model || state.prefs.default_model === state.defaultModel, run: () => { updatePrefs({ default_model: state.defaultModel }); renderModelControls(); } },
+        ...grouped.map((m, i) => ({
+          label: modelLabel(m),
+          ...(modelProvider(m) && modelProvider(m) !== modelProvider(grouped[i - 1]) ? { head: modelProvider(m), sepBefore: true } : {}),
           hint: ['vision', 'thinking'].filter((c) => (state.caps.get(m) || []).includes(c)).join(' · '),
           check: m === current && state.prefs.default_model === m,
           run: () => { updatePrefs({ default_model: m }); renderModelControls(); },
@@ -4197,7 +4204,7 @@
     const LOG_TEXT = {
       gateway_starting: 'The app started', postgres_ready_and_migrated: 'The database is ready', gateway_shutting_down: 'The app is stopping',
       interrupted_generations_recovered: 'Replies cut off by a restart were closed',
-      ollama_unreachable: 'Ollama did not answer a chat', list_models_failed: 'The model list could not be read from Ollama', context_length_failed: 'The model size could not be read from Ollama',
+      ollama_unreachable: 'Ollama did not answer a chat', model_api_failed: 'A cloud model did not answer', configuration_invalid: 'The app could not start with these settings', list_models_failed: 'The model list could not be read', context_length_failed: 'The model size could not be read',
       image_generation_failed: 'An image could not be made', remix_plan_failed: 'The pictures for a new set could not be read', image_engine_status_failed: 'The image and voice helper did not answer', image_engine_stop_failed: 'The image engine did not stop cleanly',
       chat_model_release_failed: 'The chat model could not be unloaded before an image', transcription_failed: 'A recording could not be transcribed', document_read_failed: 'A document could not be read',
       data_key_invalid: 'The data key is missing or invalid, so authenticator apps are off', generation_save_failed: 'A reply could not be saved', generation_checkpoint_failed: 'A reply could not be saved while it was being written',
@@ -4515,8 +4522,9 @@
         if (checkHealth.ollama && checkHealth.ollama !== 'ok' && d.ollama === 'ok' && state.user) loadModels(); // it just came back
         checkHealth.ollama = d.ollama;
         dot.className = 'health ' + cls;
-        dot.title = `Gateway ${d.status} · Ollama ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis}`;
-        $('aboutHealth').textContent = `Gateway ${d.status} · Ollama ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis} · Default model ${d.default_model}`;
+        const service = d.model_service || 'Ollama';
+        dot.title = `Gateway ${d.status} · ${service} ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis}`;
+        $('aboutHealth').textContent = `Gateway ${d.status} · ${service} ${d.ollama} · Postgres ${d.postgres} · Redis ${d.redis} · Default model ${d.default_model}`;
       } catch (_) {
         dot.className = 'health bad'; dot.title = 'Gateway unreachable'; $('aboutHealth').textContent = 'Gateway unreachable';
       }
@@ -4789,7 +4797,7 @@
       e.preventDefault(); const email = $('forgotEmail').value.trim();
       if (!emailOK(email)) { markInvalid($('forgotEmail'), true); return setMsg($('forgotMsg'), 'Enter a valid email address.', 'error'); }
       withBusy($('forgotBtn'), async () => {
-        try { await api('/api/auth/forgot-password', 'POST', { email: email.toLowerCase() }); setMsg($('forgotMsg'), 'If an account exists, a reset link was sent to local Mailpit.', 'ok'); }
+        try { await api('/api/auth/forgot-password', 'POST', { email: email.toLowerCase() }); setMsg($('forgotMsg'), 'If an account exists, a reset link was sent.', 'ok'); }
         catch (err) { setMsg($('forgotMsg'), err.message, 'error'); }
       });
     });

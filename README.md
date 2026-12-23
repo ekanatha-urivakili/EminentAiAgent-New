@@ -153,6 +153,12 @@ What `./.start.sh` automates:
 
 Open **http://localhost:5210** in your browser. `http://127.0.0.1:5210` also works, except for Touch ID and passkeys: browsers do not allow those on an IP address.
 
+### Cloud Models and Railway (optional)
+
+Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or `MODEL_API_*` for any other OpenAI-compatible service, and its models appear in the model menu. Chats with them are sent to that provider. Ollama stays the default until you change `DEFAULT_MODEL`, or switch it off with `OLLAMA_BASE_URL=off`.
+
+With a cloud model the gateway also runs on a server without a GPU. [Cloud models and Railway](docs/railway.md) has the steps, the cost controls and the features that need your Mac.
+
 ### Images and Voice Input (optional)
 
 ```bash
@@ -255,8 +261,10 @@ go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for
 | `TZ` | `Europe/London` | Container timezone |
 | `GATEWAY_PORT` | `5210` | Loopback host port for the Web UI & API |
 | `WORKSPACE_ROOT` | Repo root | Host directory mounted into `workspace-runner` |
-| `DEFAULT_MODEL` | `qwen3.5:4b` | Default Ollama model for chat and agents |
-| `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers |
+| `DEFAULT_MODEL` | `qwen3.5:4b` | Default model for chat and agents: an Ollama model, or `provider/model` |
+| `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers; `off` runs without Ollama |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MODEL_API_*` | *(empty)* | Cloud models, see [docs/railway.md](docs/railway.md) |
+| `CLOUD_MODELS`, `CLOUD_CONTEXT_TOKENS`, `CLOUD_CONCURRENCY` | all, `128000`, `8` | Limits for cloud models |
 | `HOST_BRIDGE_URL` | `http://host.docker.internal:5211` | Native host bridge (`cmd/host-bridge`) for images and voice input |
 | `SETUP_TOKEN` | *(empty)* | Optional token required to create the first admin account |
 | `IMAGE_BACKEND_URL` | *(empty)* | Your own `stable-diffusion.cpp` `sd-server` for `/generate-image`, instead of the host bridge |
@@ -308,6 +316,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ├── .start.sh                  # All-in-one startup script (Docker, Ollama, port cleanup, compose up)
 ├── compose.yaml               # Core & profiled Docker Compose services
 ├── compose.mailpit-ui.yaml    # Opt-in Mailpit web UI override
+├── railway.json               # Railway build and health check settings
 ├── docs/assets/               # README hero banner & animated walkthrough GIF
 ├── cmd/
 │   ├── gateway/               # Main HTTP/SSE server & embedded Web UI
@@ -332,6 +341,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
 │   ├── hostbridge/ & hostengine/ # Bridge client, and the engine supervisor inside the bridge
 │   ├── image/                 # Image model catalog, sd-server adapter & progress
+│   ├── llm/                   # Routes each model to Ollama or a cloud API (Anthropic, OpenAI, compatible)
 │   ├── policy/                # Tool & human-approval policy engine
 │   ├── prompt/                # Context-window budgeting & prompt assembly
 │   ├── qr/                    # QR codes for authenticator setup
@@ -350,5 +360,6 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ## 📚 Additional Docs & License
 
 - [CLAUDE.md](CLAUDE.md) — Engineering rules, model-call constraints, and trust boundaries.
+- [docs/railway.md](docs/railway.md) — Cloud models, and running the gateway on Railway.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Extended architecture and long-term design plan.
 - Licensed under the [MIT License](LICENSE).

@@ -66,8 +66,14 @@ func (s *Server) allowRate(w http.ResponseWriter, r *http.Request, key string, l
 	return false
 }
 
-// clientIP drops the ephemeral port: keying on RemoteAddr gives every connection a fresh limit.
-func clientIP(r *http.Request) string {
+// clientIP drops the ephemeral port: keying on RemoteAddr gives every connection a fresh limit. Behind a
+// proxy every request has the proxy's address, so the header that the proxy sets is used instead.
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.ClientIPHeader != "" {
+		if ip := net.ParseIP(strings.TrimSpace(r.Header.Get(s.cfg.ClientIPHeader))); ip != nil {
+			return ip.String()
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -96,6 +102,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires t
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   strings.HasPrefix(s.cfg.PublicURL, "https://"),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 	})
@@ -114,7 +121,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
 		return
 	}
-	if !s.allowRate(w, r, "register:"+clientIP(r), 10) {
+	if !s.allowRate(w, r, "register:"+s.clientIP(r), 10) {
 		return
 	}
 	var req struct {
@@ -132,6 +139,11 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	setupAllowed := s.cfg.SetupToken == "" ||
 		subtle.ConstantTimeCompare([]byte(req.SetupToken), []byte(s.cfg.SetupToken)) == 1
+	// Checked before anything is looked up, so a stranger cannot learn which accounts exist.
+	if !setupAllowed && !s.cfg.OpenSignup {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "valid setup_token required to create an account"})
+		return
+	}
 
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
@@ -160,7 +172,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDB(w) {
 		return
 	}
-	if !s.allowRate(w, r, "login:"+clientIP(r), 20) {
+	if !s.allowRate(w, r, "login:"+s.clientIP(r), 20) {
 		return
 	}
 	var req struct {
@@ -284,7 +296,7 @@ func (s *Server) handleAuthForgotPassword(w http.ResponseWriter, r *http.Request
 	if !s.requireDB(w) {
 		return
 	}
-	if !s.allowRate(w, r, "forgot:"+clientIP(r), 5) {
+	if !s.allowRate(w, r, "forgot:"+s.clientIP(r), 5) {
 		return
 	}
 	var req struct {
@@ -305,7 +317,7 @@ func (s *Server) handleAuthForgotPassword(w http.ResponseWriter, r *http.Request
 			}
 		}()
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "if the account exists, a reset email was sent to Mailpit"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "if the account exists, a reset email was sent"})
 }
 
 func (s *Server) sendPasswordReset(ctx context.Context, email string) error {
@@ -331,7 +343,7 @@ func (s *Server) handleAuthResetPassword(w http.ResponseWriter, r *http.Request)
 	if !s.requireDB(w) {
 		return
 	}
-	if !s.allowRate(w, r, "reset:"+clientIP(r), 10) {
+	if !s.allowRate(w, r, "reset:"+s.clientIP(r), 10) {
 		return
 	}
 	var req struct {
