@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/eminentai/eminentai-local/internal/guardrails"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/remix"
 	"github.com/eminentai/eminentai-local/internal/webtools"
 )
@@ -81,7 +82,7 @@ func (s *Server) handleCarousel(w http.ResponseWriter, r *http.Request) {
 		}
 		planner, ok := s.ollama.(remix.Model)
 		if !ok {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Ollama is required for drafting from a brief"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "a chat model is required for drafting from a brief"})
 			return
 		}
 		model := request.Model
@@ -93,8 +94,14 @@ func (s *Server) handleCarousel(w http.ResponseWriter, r *http.Request) {
 		const layout = "Write an Instagram carousel with one idea per slide. Use a concise hook on the first slide. Use at most 3 short lines per slide. Use any supplied source notes as evidence. Finish with a useful takeaway."
 		pages, err := remix.MakeTextPages(ctx, planner, s.ctrl, model, layout+"\n\n"+request.Brief, request.Count)
 		if err != nil {
+			message := "The chat model could not finish this draft. Try a shorter brief or use the slide editor."
+			var apiErr *llm.Error
+			if errors.As(err, &apiErr) {
+				message = apiErr.UserMessage()
+				s.logger.Warn("model_api_failed", "error", apiErr)
+			}
 			s.logger.Warn("carousel_draft_failed")
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Ollama could not finish this draft. Try a shorter brief or use the slide editor."})
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": message})
 			return
 		}
 		label = "Draft"

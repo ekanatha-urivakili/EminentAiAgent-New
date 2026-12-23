@@ -170,7 +170,10 @@ OLLAMA_HOST_URL="${OLLAMA_BASE_URL/host.docker.internal/127.0.0.1}"
 # --- 3. Verify Ollama status ---
 echo "3. Checking Ollama (${OLLAMA_HOST_URL})..."
 OLLAMA_STATUS="offline"
-if [[ "$OLLAMA_HOST_URL" == "http://127.0.0.1:11434" && -d /Applications/Ollama.app ]] && ! curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/dev/null 2>&1; then
+if [[ "$OLLAMA_BASE_URL" == "off" ]]; then
+  OLLAMA_STATUS="off"
+  echo "  [SKIP] Ollama is switched off in .env; chats use a cloud model."
+elif [[ "$OLLAMA_HOST_URL" == "http://127.0.0.1:11434" && -d /Applications/Ollama.app ]] && ! curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/dev/null 2>&1; then
   echo "  [START] Ollama is not running; opening the Ollama app..."
   open -g -a Ollama || true
   for _ in $(seq 1 20); do
@@ -178,12 +181,16 @@ if [[ "$OLLAMA_HOST_URL" == "http://127.0.0.1:11434" && -d /Applications/Ollama.
     sleep 1
   done
 fi
-if curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/tmp/eai_ollama_ver.json 2>/dev/null; then
+if [[ "$OLLAMA_STATUS" == "off" ]]; then
+  :
+elif curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/version" >/tmp/eai_ollama_ver.json 2>/dev/null; then
   OLLAMA_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /tmp/eai_ollama_ver.json || true)"
   rm -f /tmp/eai_ollama_ver.json
   OLLAMA_STATUS="online"
   echo "  [OK] Ollama is running${OLLAMA_VER:+ (version ${OLLAMA_VER})}."
-  if curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/tags" 2>/dev/null | grep -q "\"${DEFAULT_MODEL}\""; then
+  if [[ "$DEFAULT_MODEL" == anthropic/* || "$DEFAULT_MODEL" == openai/* || "$DEFAULT_MODEL" == gemini/* || "$DEFAULT_MODEL" == openrouter/* ]]; then
+    echo "  [OK] Default model '${DEFAULT_MODEL}' is a cloud model."
+  elif curl -fsS --max-time 3 "${OLLAMA_HOST_URL}/api/tags" 2>/dev/null | grep -q "\"${DEFAULT_MODEL}\""; then
     echo "  [OK] Default model '${DEFAULT_MODEL}' is available."
   else
     echo "  [WARN] Default model '${DEFAULT_MODEL}' was not found in Ollama."
@@ -286,7 +293,9 @@ case "$BRIDGE_STATUS" in
   *) echo "  [--] Images/voice: not set up (bash host/engines.sh)" ;;
 esac
 
-if [[ "$OLLAMA_STATUS" == "online" ]]; then
+if [[ "$OLLAMA_STATUS" == "off" ]]; then
+  echo "  [--] Ollama:       switched off (cloud models only)"
+elif [[ "$OLLAMA_STATUS" == "online" ]]; then
   echo "  [OK] Ollama:       online (${OLLAMA_HOST_URL})"
 else
   echo "  [WARN] Ollama:     OFFLINE — chats will not generate until Ollama is started ('ollama serve' or open Ollama app)"

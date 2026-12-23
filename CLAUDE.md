@@ -1,7 +1,8 @@
 # EminentAI Local
 
 Local-first AI chat and agent app: a Go gateway in Docker, with Ollama running natively on macOS. It runs on one
-16 GB Mac, so memory and model reloads are the scarcest resources.
+16 GB Mac, so memory and model reloads are the scarcest resources. With an API key it can use cloud models instead, and
+then also runs on Railway: see `docs/railway.md`.
 
 ## Docs that describe the target, not the code
 
@@ -43,6 +44,11 @@ docker rm -f eai-test-pg && docker network rm eai-test
 - Never send `num_ctx`: it makes Ollama reload the model. Size prompts with `ContextLength` instead.
 - Keep `StaticSystemPreamble` free of dates, names and anything else that varies, and do not change earlier messages
   between turns. Ollama reuses its cache only up to the first changed byte. Per-turn content goes with the newest message.
+- All model calls go through the router in `internal/llm`, in Ollama's types. `provider/model` goes to a cloud API, any
+  other name stays local, and a key alone must never move local chats to a cloud.
+- The cloud adapters drop `Options`, which are tuned for small local models. Schemas need `additionalProperties: false`
+  and every property in `required`, or OpenAI and Anthropic refuse them.
+- `llm.Error.Error()` is safe to log. `UserMessage()` can quote the provider, so show it only to the person who asked.
 - Every use of the model or GPU takes a lease from `internal/admission`. Never hold a database transaction during one.
 - Do not add a second resident model, such as one for embeddings, without asking. It evicts the chat model.
 - When something does not fit in the context, report it through `prompt.Fit` so the page can say so. Never cut silently.

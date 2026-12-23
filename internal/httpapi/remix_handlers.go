@@ -14,6 +14,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/admission"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/remix"
 	"github.com/eminentai/eminentai-local/internal/store"
@@ -192,7 +193,10 @@ func (s *Server) failLines(r *http.Request, out *lineStream, event string, err e
 	}
 	s.logger.Error(event, "error", err)
 	message := "image generation failed: " + err.Error()
+	var apiErr *llm.Error
 	switch {
+	case errors.As(err, &apiErr):
+		message = apiErr.UserMessage()
 	case errors.Is(err, ollama.ErrUnreachable):
 		message = ollama.ErrUnreachable.Error()
 	case errors.Is(err, context.DeadlineExceeded):

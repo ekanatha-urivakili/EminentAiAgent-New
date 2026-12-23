@@ -3,6 +3,8 @@ package redisx
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,21 +27,27 @@ type bucket struct {
 	expiresAt time.Time
 }
 
-// New creates a transient Redis client. If addr is empty, it runs cleanly in fallback mode.
+// New creates a transient Redis client. addr is host:port, or a redis:// URL that carries its own
+// credentials. If addr is empty, it runs cleanly in fallback mode.
 func New(addr, password string) *Client {
 	c := &Client{
 		fallback: make(map[string]*bucket),
 	}
-	if addr != "" {
-		c.rdb = redis.NewClient(&redis.Options{
-			Addr:         addr,
-			Password:     password,
-			DialTimeout:  1 * time.Second,
-			ReadTimeout:  500 * time.Millisecond,
-			WriteTimeout: 500 * time.Millisecond,
-			PoolSize:     8,
-		})
+	if addr == "" {
+		return c
 	}
+	opts := &redis.Options{Addr: addr, Password: password}
+	if strings.Contains(addr, "://") {
+		parsed, err := redis.ParseURL(addr)
+		if err != nil {
+			slog.Error("redis_url_invalid", "detail", "rate limits are kept in memory") // the error can quote the password
+			return c
+		}
+		opts = parsed
+	}
+	opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = time.Second, 500*time.Millisecond, 500*time.Millisecond
+	opts.PoolSize = 8
+	c.rdb = redis.NewClient(opts)
 	return c
 }
 

@@ -44,7 +44,7 @@
       <label id="reference-label">Reference link (optional)<input id="reference" type="url" placeholder="https://www.instagram.com/p/…"></label>
       <div class="row">
         <label>Slides<select id="count"><option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option></select></label>
-        <label id="model-label">Ollama model<select id="model"><option value="">Gateway default</option></select></label>
+        <label id="model-label">Chat model<select id="model"><option value="">Gateway default</option></select></label>
       </div>
       <div class="row"><button id="generate" type="submit">Generate draft</button><button id="blank" type="button">Start with blank slides</button><button id="cancel" type="button" hidden>Stop</button></div>
       <p id="status" role="status"></p>
@@ -197,7 +197,7 @@
       } catch { status('Enter a public HTTPS reference link.'); return; }
     }
     pending = new AbortController(); setBusy(true);
-    status(source === 'brief' ? 'Ollama is drafting the copy…' : 'Fetching current results…');
+    status(source === 'brief' ? 'The chat model is drafting the copy…' : 'Fetching current results…');
     try {
       const resp = await fetch('/api/carousel', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: pending.signal,

@@ -28,7 +28,7 @@ type waiter struct {
 	grant      chan struct{}
 }
 
-// Lease represents exclusive ownership of the single GPU-heavy inference lane.
+// Lease represents ownership of an inference lane. There is one lane unless SetLanes was called.
 type Lease struct {
 	ctrl   *Controller
 	once   sync.Once
@@ -50,7 +50,8 @@ func (l *Lease) WaitDuration() time.Duration {
 // Controller serializes GPU-heavy operations through a single bounded priority lane.
 type Controller struct {
 	mu       sync.Mutex
-	busy     bool
+	lanes    int
+	active   int
 	maxQueue int
 	waiters  []*waiter
 }
@@ -61,15 +62,24 @@ func NewController(maxQueue int) *Controller {
 		maxQueue = 8
 	}
 	return &Controller{
+		lanes:    1,
 		maxQueue: maxQueue,
 	}
+}
+
+// SetLanes allows n operations at once. More than one is only right when every model runs elsewhere.
+// Call it before the controller is used.
+func (c *Controller) SetLanes(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lanes = max(n, 1)
 }
 
 // Acquire blocks until the GPU lane is granted, ctx is cancelled, or the queue is full.
 func (c *Controller) Acquire(ctx context.Context, priority Priority) (*Lease, error) {
 	c.mu.Lock()
-	if !c.busy {
-		c.busy = true
+	if c.active < c.lanes {
+		c.active++
 		c.mu.Unlock()
 		return &Lease{ctrl: c}, nil
 	}
@@ -125,7 +135,7 @@ func (c *Controller) release() {
 	defer c.mu.Unlock()
 
 	if len(c.waiters) == 0 {
-		c.busy = false
+		c.active--
 		return
 	}
 

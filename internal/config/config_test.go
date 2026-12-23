@@ -58,3 +58,76 @@ func TestLoad_PostgresPasswordIsEscaped(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// clearEnv removes everything that decides where models run and who can reach the gateway.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{
+		"RAILWAY_ENVIRONMENT_ID", "RAILWAY_PUBLIC_DOMAIN", "PORT", "APP_ADDR", "PUBLIC_URL", "DATABASE_URL", "POSTGRES_DSN", "POSTGRES_HOST",
+		"REDIS_ADDR", "REDIS_URL", "SETUP_TOKEN", "SETUP_TOKEN_FILE", "OPEN_SIGNUP", "CLIENT_IP_HEADER", "OLLAMA_BASE_URL", "DEFAULT_MODEL",
+		"CLOUD_MODELS", "CLOUD_CONTEXT_TOKENS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
+		"MODEL_API_BASE_URL", "MODEL_API_KEY", "MODEL_API_NAME",
+	} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestLoad_KeyDoesNotMoveLocalChatsToTheCloud(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	cfg := Load()
+	if cfg.OllamaBaseURL == "" || cfg.DefaultModel != "qwen3.5:4b" || len(cfg.ModelAPIs) != 1 || cfg.Public || !cfg.OpenSignup || cfg.ClientIPHeader != "" {
+		t.Errorf("a key alone changed the local defaults: %+v", cfg)
+	}
+	t.Setenv("OLLAMA_BASE_URL", "off")
+	if cfg = Load(); cfg.OllamaBaseURL != "" || cfg.DefaultModel != "anthropic/claude-opus-5-6" || cfg.Check() != nil {
+		t.Errorf("Ollama off: %q, %v", cfg.DefaultModel, cfg.Check())
+	}
+}
+
+func TestLoad_Railway(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("RAILWAY_ENVIRONMENT_ID", "env")
+	t.Setenv("RAILWAY_PUBLIC_DOMAIN", "app.up.railway.app")
+	t.Setenv("PORT", "4321")
+	if Load().Check() == nil {
+		t.Error("started without a database or a model")
+	}
+	t.Setenv("DATABASE_URL", "postgres://u:p@db/x")
+	t.Setenv("REDIS_URL", "redis://r:6379")
+	t.Setenv("OPENAI_API_KEY", "k")
+	cfg := Load()
+	if err := cfg.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Addr != ":4321" || cfg.PublicURL != "https://app.up.railway.app" || cfg.PostgresDSN == "" || cfg.RedisAddr == "" ||
+		cfg.OllamaBaseURL != "" || cfg.DefaultModel != "openai/gpt-6.2-sol" || cfg.ClientIPHeader != "X-Real-IP" {
+		t.Errorf("got %+v", cfg)
+	}
+	if !cfg.Public || cfg.OpenSignup || cfg.SetupToken == "" || cfg.SetupToken == Load().SetupToken {
+		t.Error("without SETUP_TOKEN a stranger could claim the admin account")
+	}
+	t.Setenv("RAILWAY_PUBLIC_DOMAIN", "")
+	if !Load().Public {
+		t.Error("a missing domain made a hosted gateway look local")
+	}
+}
+
+func TestLoad_CustomModelAPI(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("OLLAMA_BASE_URL", "off")
+	t.Setenv("MODEL_API_BASE_URL", "https://api.example.com/v1/")
+	t.Setenv("MODEL_API_NAME", "Groq")
+	t.Setenv("MODEL_API_KEY", "k")
+	cfg := Load()
+	if len(cfg.ModelAPIs) != 1 || cfg.ModelAPIs[0].ID != "groq" || cfg.ModelAPIs[0].BaseURL != "https://api.example.com/v1" {
+		t.Fatalf("got %+v", cfg.ModelAPIs)
+	}
+	if cfg.Check() == nil {
+		t.Error("a service without a known default needs DEFAULT_MODEL")
+	}
+	t.Setenv("CLOUD_MODELS", " groq/a , groq/b ")
+	if cfg = Load(); cfg.DefaultModel != "groq/a" || len(cfg.CloudModels) != 2 || cfg.Check() != nil {
+		t.Errorf("got %q, %v", cfg.DefaultModel, cfg.CloudModels)
+	}
+}

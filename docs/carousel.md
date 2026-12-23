@@ -4,7 +4,7 @@ Open **+ → Instagram carousel** or **Settings → Carousel Studio** in Eminent
 
 If that address shows `404 page not found`, the running gateway was built before this page existed. Rebuild it with `docker compose up -d --build gateway`.
 
-1. For original content, choose **My brief or source notes**, select a local Ollama model and choose 2–6 slides. In the brief, specify the topic, audience, language and the facts or examples to include. For a social post you have already found, paste your notes and add its reference link.
+1. For original content, choose **My brief or source notes**, select a chat model and choose 2–6 slides. In the brief, specify the topic, audience, language and the facts or examples to include. For a social post you have already found, paste your notes and add its reference link.
 2. Choose **Generate draft** or start with blank slides. Edit titles and body text in the slide editor.
 3. Switch between **Editorial**, **Lined notebook**, **Midnight** and **Minimal**. Adjust the background and accent colors. The browser saves the last used theme and colors for the next visit.
 4. Choose **Prepare PNG downloads**, download the numbered slides and upload them in order. **Copy caption & sources** collects the slide copy and original links.

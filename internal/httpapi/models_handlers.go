@@ -10,12 +10,12 @@ import (
 	"github.com/eminentai/eminentai-local/internal/routing"
 )
 
-// modelLister is implemented by the Ollama client. Health checks alone do not need it.
+// modelLister is implemented by the model router. Health checks alone do not need it.
 type modelLister interface {
 	ListModels(ctx context.Context) ([]ollama.ModelInfo, error)
 }
 
-// handleListModels returns the chat models installed in Ollama, with the configured default
+// handleListModels returns the chat models in Ollama and at the cloud providers, with the configured default
 // first so the UI can pre-select it.
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireOwner(w, r); !ok {

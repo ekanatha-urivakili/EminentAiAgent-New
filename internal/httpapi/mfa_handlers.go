@@ -109,7 +109,7 @@ func (s *Server) askSecondStep(w http.ResponseWriter, r *http.Request, user stor
 
 // handleLoginCode finishes a sign-in with an authenticator or recovery code.
 func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+clientIP(r), 20) {
+	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+s.clientIP(r), 20) {
 		return
 	}
 	var req struct {
@@ -203,7 +203,7 @@ func (s *Server) writeExpiredStep(w http.ResponseWriter, err error) {
 
 // handlePasskeyLoginOptions starts a sign-in without a password.
 func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+clientIP(r), 20) {
+	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+s.clientIP(r), 20) {
 		return
 	}
 	host, ok := passkeyHost(r)
@@ -226,7 +226,7 @@ func (s *Server) writePasskeyHost(w http.ResponseWriter) {
 // handlePasskeyLogin signs in with a passkey, either alone or as the second step after a password. A
 // passkey counts as both factors, because the device checks a fingerprint, a face or its passcode.
 func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+clientIP(r), 20) {
+	if !s.requireDB(w) || !s.allowRate(w, r, "login:"+s.clientIP(r), 20) {
 		return
 	}
 	var req passkeyResponse

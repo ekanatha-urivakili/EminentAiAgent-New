@@ -23,8 +23,8 @@ import (
 	"github.com/eminentai/eminentai-local/internal/hostbridge"
 	"github.com/eminentai/eminentai-local/internal/httpapi"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/mail"
-	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/redact"
 	"github.com/eminentai/eminentai-local/internal/redisx"
 	"github.com/eminentai/eminentai-local/internal/store"
@@ -43,6 +43,15 @@ func main() {
 	logger := slog.New(redact.NewLogHandler(logs.Handler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))))
 	slog.SetDefault(logger)
 	cfg := config.Load()
+	if err := cfg.Check(); err != nil {
+		logger.Error("configuration_invalid", "error", err)
+		os.Exit(1)
+	}
+	models, err := llm.New(cfg)
+	if err != nil {
+		logger.Error("configuration_invalid", "error", err)
+		os.Exit(1)
+	}
 
 	var db *store.DB
 	if cfg.PostgresDSN != "" {
@@ -79,16 +88,18 @@ func main() {
 	defer func() { _ = rdb.Close() }()
 
 	mailer := mail.NewClient(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPFrom)
-	ollamaClient := ollama.NewClient(cfg.OllamaBaseURL)
 	ctrl := admission.NewController(cfg.MaxQueueDepth)
-	mgr := chat.NewManager(ollamaClient, ctrl, cfg.MaxStreamDuration, cfg.RingMaxEvents)
-	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, ollamaClient).WithPersistence(db, rdb, mailer).WithLogs(logs)
+	mgr := chat.NewManager(models, ctrl, cfg.MaxStreamDuration, cfg.RingMaxEvents)
+	handler := httpapi.NewServer(cfg, logger, mgr, ctrl, models).WithPersistence(db, rdb, mailer).WithLogs(logs)
 	bridge := hostbridge.New(cfg.HostBridgeURL, cfg.HostBridgeToken)
+	if cfg.OllamaBaseURL == "" && cfg.ImageBackendURL == "" && bridge == nil {
+		ctrl.SetLanes(cfg.CloudConcurrency) // nothing here uses the GPU
+	}
 	switch {
 	case cfg.ImageBackendURL != "":
 		handler.WithImages(image.NewSDServerAdapter(cfg.ImageBackendURL, ctrl))
 	case bridge != nil:
-		handler.WithImages(image.NewBridgeAdapter(bridge, ctrl, ollamaClient.ReleaseModels))
+		handler.WithImages(image.NewBridgeAdapter(bridge, ctrl, models.ReleaseModels))
 	}
 	if bridge != nil {
 		handler.WithVoice(voice.NewWhisperClient(bridge.EngineURL(hostbridge.EngineWhisper), bridge.HTTPClient(2*time.Minute)), func(ctx context.Context) bool {
@@ -111,7 +122,7 @@ func main() {
 
 	var runs *agents.Manager
 	if cfg.WorkspaceSocket != "" {
-		runs = agents.NewManager(ollamaClient, cfg.DefaultModel, ctrl, workspace.NewClient(cfg.WorkspaceSocket), webtools.Fetch, auditStep(db, logger))
+		runs = agents.NewManager(models, cfg.DefaultModel, ctrl, workspace.NewClient(cfg.WorkspaceSocket), webtools.Fetch, auditStep(db, logger))
 		handler.WithAgents(runs)
 	}
 
@@ -141,6 +152,7 @@ func main() {
 		}
 	}()
 
+	go func() { _, _ = models.ListModels(ctx) }() // fills the cache, so that the first chat does not wait for it
 	if db != nil {
 		go purgeExpired(ctx, db, logger)
 	}
