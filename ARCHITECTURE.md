@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Design reviewed against source. Phase 0 hardware validation and implementation are pending. |
+| Status, 23 December 2026 | Partly built. [Section 0](#0-as-built) describes what runs today. Sections 1 to 9 are the plan it came from, and also name things that were never built. Where they differ, section 0 and the code are right. |
 | Legacy baseline | [EminentAiAgent](../EminentAiAgent), clean checkout at `a4aef6b` |
 | Target | Apple Silicon MacBook M2 family, 16 GiB unified memory, Docker Desktop |
 | Decision | Go 1.27 backend with a direct Ollama adapter, existing React/TypeScript UI, PostgreSQL 17 + Redis 8.x + Mailpit in Docker, native Ollama on macOS, Tauri desktop shell, official MCP Go SDK. Validate Eino for Plan/Agent. |
@@ -10,6 +10,7 @@
 
 ## Contents
 
+0. [As built](#0-as-built)
 1. [Recommendation and latency review](#1-recommendation-and-latency-review)
 2. [High-level design](#2-high-level-design)
 3. [Low-level design](#3-low-level-design)
@@ -19,6 +20,133 @@
 7. [Implementation and cutover plan](#7-implementation-and-cutover-plan)
 8. [Review findings and release gates](#8-review-findings-and-release-gates)
 9. [References](#9-references)
+
+## 0. As built
+
+### 0.1 System
+
+```mermaid
+flowchart TB
+  subgraph client [Browser]
+    APP["App at /app/<br/>React, TypeScript"]
+    FRAME["Diagram frame at /diagrams/<br/>draw.io viewer, no session, no network"]
+    CLASSIC["Classic page<br/>what the app does not have yet"]
+  end
+  subgraph docker [Docker]
+    GW["gateway<br/>Go, net/http"]
+    PG[("PostgreSQL")]
+    RD[("Redis")]
+    MAIL["Mailpit"]
+    DOC["doc-runner<br/>no network"]
+    WS["workspace-runner<br/>no network"]
+    MCP["mcp-runner<br/>optional"]
+  end
+  subgraph mac [macOS]
+    OL["Ollama"]
+    BR["host-bridge"]
+    ENG["sd-server and whisper-server<br/>started when needed"]
+  end
+  CLOUD["Cloud model APIs<br/>optional"]
+  APP -->|"HTTP and SSE"| GW
+  CLASSIC -->|"HTTP and SSE"| GW
+  APP -->|"diagram text"| FRAME
+  GW -->|"pgx"| PG
+  GW --> RD
+  GW -->|"SMTP"| MAIL
+  GW -->|"Unix socket"| DOC
+  GW -->|"Unix socket"| WS
+  GW -.-> MCP
+  GW -->|"lease, then stream"| OL
+  GW -.->|"provider/model only"| CLOUD
+  GW -->|"token"| BR
+  BR --> ENG
+```
+
+### 0.2 A chat turn
+
+`internal/prompt` builds every prompt. The fixed preamble and the messages that were sent before stay the same from turn to turn, because Ollama reuses its cache only up to the first changed byte. Everything that belongs to one turn, such as the guidance of a slash command, documents and recalled messages, goes with the newest message.
+
+```mermaid
+sequenceDiagram
+  participant B as App
+  participant G as Gateway
+  participant D as PostgreSQL
+  participant M as Model
+  B->>G: POST /api/branches/{id}/generations
+  G->>D: Save the question, reserve the reply
+  G-->>B: Address of the event stream
+  G->>D: Read the branch
+  G->>G: Route by fixed rules, fit into the context
+  Note over G: Older messages that do not fit are searched for the question
+  G->>M: Take the lease, stream
+  M-->>G: Tokens
+  G-->>B: Server-Sent Events
+  G->>D: Save the reply
+```
+
+**Recall** (`internal/prompt/recall.go`). Local models load with a small context, so a long chat does not fit. The newest messages are kept. The others are cut into passages and ranked with BM25, the same way as documents, and the best matches go in front of the question, wrapped as untrusted text and with their place in the chat. It needs no second model. `prompt.Fit` reports recalled, shortened and left-out messages, and the page shows them. Only the open branch is searched. Questions about the order of messages work less well than questions about a topic.
+
+### 0.3 Diagrams
+
+`/architecture` and `/diagram` make the model write Mermaid, which small models know far better than the XML of draw.io. The page draws it with the code of draw.io, so the picture and the saved `.drawio` file are the same diagram.
+
+```mermaid
+sequenceDiagram
+  participant M as Model
+  participant C as Chat page
+  participant F as Frame at /diagrams/
+  M->>C: Reply with a mermaid block
+  C->>F: postMessage with the text
+  F->>F: Mermaid to draw.io shapes
+  F->>F: Lay out groups with ELK
+  F-->>C: SVG and .drawio file, or an error
+  C->>C: Show the SVG as an img
+```
+
+| Decision | Reason |
+|---|---|
+| Three files from one commit of `jgraph/drawio`, with checksums, added by the Docker build | No npm package, no CDN at run time, and the version is fixed |
+| A frame with `sandbox allow-scripts` and no `connect-src` | The text comes from a model. The code that reads it has no session, no storage and no network |
+| The result is an `<img>` with a data address | Nothing in an SVG can run there, and the page needs no weaker policy |
+| ELK for flowcharts with groups | Mermaid's usual layout can put one group over another and hide its boxes |
+
+### 0.4 Pictures, GIFs and videos
+
+The page asks for a job and reads its progress as lines of JSON. The result is uploaded and added to the chat as a message. A job takes the same lease as a chat, alone, and the chat model leaves memory first.
+
+```mermaid
+flowchart LR
+  A["Command, or a plain wish<br/>about the last picture"] --> B{"Which kind"}
+  B -->|"picture, photo"| I["/api/images/generations"]
+  B -->|"GIF"| G["/api/gifs/generations"]
+  B -->|"new set"| R["/api/images/remix"]
+  B -->|"video"| V["/api/videos/generations"]
+  I --> L["Exclusive lease"]
+  G --> L
+  R --> L
+  V --> L
+  L --> S["sd-server, through host-bridge"]
+  S --> U["Upload, then a message in the chat"]
+```
+
+### 0.5 Plan and reality
+
+| Area | Plan | Today |
+|---|---|---|
+| Backend | Go gateway, direct Ollama adapter | Built. Cloud models too, through `internal/llm` |
+| Agents | CloudWeGo Eino graph | Own loop in `internal/agent`, tools and limits in `internal/agents` and `internal/policy`. Eino is not used |
+| MCP | Official Go SDK | Own small client in `internal/mcp`, used for Buffer |
+| Database | sqlc, golang-migrate | Hand-written pgx in `internal/store`; own runner for the numbered files in `migrations/` |
+| Web | Existing React UI | New React app in `web/`, and the classic page `internal/httpapi/ui.html` for the rest. See [the plan](docs/pwa-plan.md) |
+| Desktop | Tauri | Not built. The app installs from the browser |
+| Documents | PDF and Word | Built, in `doc-runner` |
+| Voice | Whisper, spoken replies | Built, in the classic page |
+| Pictures | Infographics | Built and extended: sets, photo changes, styles, GIFs, video, carousels |
+| Mail | Inbox in the app | Password mails go to Mailpit. No inbox in the app |
+| Job search, CVs, digests | Section 4, SD-13 | Only scoring (`/api/jobs/score`). No sources, schedule or digest |
+| Import from the old app | `cmd/importer` | Not built |
+| Phone | Not planned | Built: local certificate or Cloudflare Tunnel, see [docs/phone.md](docs/phone.md) |
+| Hosting | Not planned | Built: Railway with cloud models, see [docs/railway.md](docs/railway.md) |
 
 ## 1. Recommendation and latency review
 

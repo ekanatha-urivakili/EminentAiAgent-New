@@ -6,6 +6,7 @@ const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
+  expect: { timeout: 10_000 }, // the browsers share one model, so a reply can wait for the picture of another test
   workers: 2,
   fullyParallel: true,
   reporter: 'list',

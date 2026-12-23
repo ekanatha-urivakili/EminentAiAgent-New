@@ -46,8 +46,11 @@
 | Category | Capabilities |
 | --- | --- |
 | 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
-| 🎨 **Embedded UI** | The classic page is one HTML/CSS/JS file (`internal/httpapi/ui.html`), embedded in the Go gateway binary and locked down with a SHA-256 Content Security Policy. |
-| 📱 **Installable App (new)** | A React app at `/app/` with a tab bar for iPhone, installable on the Home Screen or in the Dock. Includes sign-in, streaming chat, native **Agents** (Ollama, OpenAI & Claude), **Space** with your project folders and documents, and an interactive **Guide & FAQs** (`/app/guide`). [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
+| 🏗️ **Architecture & Diagrams** | `/architecture` designs a system and shows it as a [draw.io](https://github.com/jgraph/drawio) diagram in the chat; `/diagram` draws flows, sequences, data models, states and more. Mermaid in any reply is drawn too. Save a diagram as `.drawio` and edit it in draw.io. Everything is drawn on your own machine. |
+| 🧾 **29 Text Slash Commands** | Code review, SQL, commit messages, ADRs, threat models, emails, meeting notes, quizzes and more. Type `/` to see them. |
+| 🧠 **Recall in Long Chats** | Earlier messages that no longer fit the model's context are searched, and the parts that match your question are handed to the model again. The page says what was looked up and what was left out. |
+| 📱 **The App** | A React app at `/app/`, installable on the iPhone Home Screen or in the Dock. Sign-in, streaming chat, pictures and videos, **Agents** (Ollama, OpenAI & Claude), **Space** with your project folders and documents, and a **Guide & FAQs** (`/app/guide`). The main address leads there. [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
+| 🎨 **Classic Page** | One HTML file (`internal/httpapi/ui.html`) for what the app does not have yet: Plugins and Buffer, Projects, Dot, Logs, voice, temporary chats and full settings. Open it from **More**. |
 | 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
 | 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
@@ -65,15 +68,18 @@ EminentAI Local separates the browser-facing Go gateway, internal data services,
 ```mermaid
 flowchart TB
     subgraph Host["macOS Host (Loopback Only)"]
-        Browser["🌐 Browser UI\n(localhost:5210)"]
+        Browser["🌐 The App\n(localhost:5210/app)"]
+        Frame["📐 Diagram Frame\ndraw.io viewer · no session, no network"]
         CLI["💻 CLI Agent\n(cmd/agent)"]
         Ollama["🧠 Native Ollama\n(127.0.0.1:11434 · qwen3.5:4b)"]
         Bridge["🌉 host-bridge\n(127.0.0.1:5211 · token)"]
         SD["🎨 sd-server / 🎙️ whisper-server\n(on demand, stopped when idle)"]
     end
 
+    Cloud["☁️ Cloud Model APIs\n(optional, with your key)"]
+
     subgraph EdgeNet["Docker Network: edge"]
-        Gateway["⚡ Go Gateway\n(:8080 · Embedded UI · SSE · Admission · Policy)"]
+        Gateway["⚡ Go Gateway\n(:8080 · Embedded app · SSE · Admission · Policy)"]
         MCPRunner["🔌 mcp-runner\n(profile: mcp · :8090)"]
     end
 
@@ -89,8 +95,11 @@ flowchart TB
     end
 
     Browser -->|HTTP / SSE| Gateway
+    Browser -->|Diagram text| Frame
+    Frame -->|Picture| Browser
     CLI -->|Inference| Ollama
     Gateway -->|Admission Lease + Streaming| Ollama
+    Gateway -.->|Only provider/model names| Cloud
     Gateway -.->|Images and voice input| Bridge
     Bridge -.->|Starts and stops| SD
     Gateway -->|pgx / SQL| Postgres
@@ -107,6 +116,23 @@ flowchart TB
 2. **Hostile File Isolation (`doc-runner`)**: Binary PDF/DOCX parsing runs in a `network_mode: none`, read-only container with `cap_drop: [ALL]`, `pids_limit: 64`, and no secrets or filesystem mounts.
 3. **Human-Approved Workspace Edits (`workspace-runner`)**: Runs with `network_mode: none` and mounts only `WORKSPACE_ROOT`. Below it, an agent opens only the one folder that the admin account allowed for it, for reading or for changes; the permission is checked again on every call. Every `write_file` or `web_fetch` requires explicit user approval enforced in Go (`internal/policy`), and every tool decision is recorded in the append-only audit log.
 4. **Prompt & Output Guardrails**: All untrusted text (files, web pages, tool outputs) passes through `guardrails.WrapUntrusted*`; model outputs are decoded with `guardrails.DecodeStrictJSON`.
+
+5. **Diagrams Without a Session**: Diagram text comes from a model, so draw.io runs in a sandboxed frame (`/diagrams/`) that has no origin, no cookies and no network. The chat shows its result only as an `<img>`, where nothing can run.
+
+### How a Chat Turn Is Built
+
+```mermaid
+flowchart TB
+    Q["New message"] --> R["Router\nfixed rules, no model call"]
+    R --> F{"Does the whole chat\nfit the context?"}
+    F -->|Yes| P["Prompt\nfixed preamble, history, newest message"]
+    F -->|No| K["Keep the newest messages"]
+    K --> S["Search the older ones\nfor what the question asks"]
+    S --> P
+    P --> A["Admission lease\none model at a time"]
+    A --> M["Ollama or a cloud API"]
+    M -->|SSE| U["Reply, and a note about\nwhat was looked up or left out"]
+```
 
 ### Services & Resource Budgets
 
@@ -156,7 +182,7 @@ What `./.start.sh` automates:
 ./.start.sh --help         # Show usage options
 ```
 
-Open **http://localhost:5210** in your browser. `http://127.0.0.1:5210` also works, except for Touch ID and passkeys: browsers do not allow those on an IP address.
+Open **http://localhost:5210** in your browser; it leads to the app at `/app/`. `http://127.0.0.1:5210` also works, except for Touch ID and passkeys: browsers do not allow those on an IP address.
 
 ### On Your iPhone (optional)
 
@@ -180,7 +206,13 @@ Ollama removed image generation in v0.32.6, so image models that you pulled with
 
 ### Slash Commands
 
-Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. With a photo you can also leave the command out: "add a nose ring" edits the attached photo, or the one picture in the last exchange, while questions about a photo go to the chat model. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
+Type `/` in the message box of the app.
+
+`/architecture a food delivery app with orders, payments and courier tracking` designs the system and draws it with draw.io's own viewer. Ask for changes in plain words ("add a cache in front of the database") and you get the complete new diagram. On each diagram, **Show text** shows its source, **draw.io** saves a file that draw.io can open and edit, and a click enlarges the picture. `/diagram` draws other kinds. A small local model can place an arrow wrongly, so read a diagram before you rely on it.
+
+`/recall which port did we choose?` looks through the earlier messages of the same chat. Plain questions such as "what did I say about the port above?" do the same. Other chats are not searched; use the search box for those.
+
+`/generate-image` makes a picture with the model chosen under **More → Picture model**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. With a photo you can also leave the command out: "add a nose ring" edits the attached photo, or the one picture in the last exchange, while questions about a photo go to the chat model. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
 
 Ask for several pictures with a number: `/generate-image 4 images of city landmarks`. Up to 6 for each message.
 
@@ -194,21 +226,33 @@ Links work for pictures and for pages with a preview picture, when the site's `r
 
 A progress bar shows the real state of the engine for pictures, sets and videos. Stop keeps the pictures of a set that are already done.
 
-For Instagram carousels, open **+ → Instagram carousel**. [Carousel Studio](docs/carousel.md) drafts copy locally, lets you switch themes, and exports 1080 × 1350 slides. It also supports on-demand Google Trends news and configured X trends.
+For Instagram carousels, open **Create → Carousel Studio**. [Carousel Studio](docs/carousel.md) drafts copy locally, lets you switch themes, and exports 1080 × 1350 slides. It also supports on-demand Google Trends news and configured X trends.
 
-`/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
+`/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. 
+
+The other commands guide one chat reply:
+
+| For | Commands |
+| --- | --- |
+| Design | `/architecture`, `/diagram`, `/api-design`, `/adr`, `/threat-model` |
+| Code | `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/document-code`, `/sql`, `/regex`, `/commit-message`, `/pull-request` |
+| Planning | `/plan`, `/user-stories`, `/compare`, `/brainstorm` |
+| Writing | `/summarize`, `/rewrite`, `/translate`, `/proofread`, `/email`, `/meeting-notes` |
+| Learning | `/explain`, `/quiz`, `/recall` |
+
+The [guide](docs/guide.md) has an example for each.
 
 ### Post with Buffer
 
-Open **Plugins**, press **Connect** next to Buffer and sign in. Then open a picture in a saved chat and press **Post**: choose a channel, write the text, and save it as a draft or add it to the queue. [Post with Buffer](docs/buffer.md) has the details and limits.
+Open **More → Plugins**, press **Connect** next to Buffer and sign in. This part is in the classic page: open the chat there, click a picture and press **Post**: choose a channel, write the text, and save it as a draft or add it to the queue. [Post with Buffer](docs/buffer.md) has the details and limits.
 
 ### Logs
 
-**Logs** in the left menu lists app problems since the last start (the newest 500 entries, kept in memory) and your own sign-ins, security changes and agent steps. Only the admin account sees technical details. The full log is in `docker compose logs gateway`, and the host bridge writes to `~/Library/Application Support/EminentAI/bridge.log`.
+**More → Logs** lists app problems since the last start (the newest 500 entries, kept in memory) and your own sign-ins, security changes and agent steps. Only the admin account sees technical details. The full log is in `docker compose logs gateway`, and the host bridge writes to `~/Library/Application Support/EminentAI/bridge.log`.
 
 ### Two-Step Verification
 
-**Settings → Security** adds an authenticator app (TOTP), or a passkey that uses Touch ID, Face ID or a security key. Macs have Touch ID; Face ID needs an iPhone or iPad. Keep the 10 recovery codes: each signs you in once. The authenticator secrets are encrypted with `secrets/data_key`, so back that file up together with the database.
+**More → All settings → Security** adds an authenticator app (TOTP), or a passkey that uses Touch ID, Face ID or a security key. Macs have Touch ID; Face ID needs an iPhone or iPad. Keep the 10 recovery codes: each signs you in once. The authenticator secrets are encrypted with `secrets/data_key`, so back that file up together with the database.
 
 If you lose your phone, your passkeys and your recovery codes, turn the second step off from this Mac:
 
@@ -380,6 +424,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── buffer/                # Posts to social channels through Buffer's MCP server
 │   ├── chat/                  # Streaming generation manager & event ring
 │   ├── config/                # Env & Docker secret config loader
+│   ├── diagrams/              # Sandboxed page that draws Mermaid and draw.io text
 │   ├── docs/                  # PDF/DOCX parsers & doc-runner client
 │   ├── guardrails/            # Untrusted-content wrapping & strict JSON decoding
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
@@ -388,7 +433,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── llm/                   # Routes each model to Ollama or a cloud API (Anthropic, OpenAI, compatible)
 │   ├── mcp/                   # Small MCP client (Streamable HTTP) and its OAuth sign-in
 │   ├── policy/                # Tool & human-approval policy engine
-│   ├── prompt/                # Context-window budgeting & prompt assembly
+│   ├── prompt/                # Context-window budgeting, recall of earlier messages & prompt assembly
 │   ├── qr/                    # QR codes for authenticator setup
 │   ├── skills/                # Slash commands that guide one reply
 │   ├── store/                 # PostgreSQL pgx data layer
@@ -413,5 +458,5 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 - [docs/phone.md](docs/phone.md) — Use the app on an iPhone: local certificate and Cloudflare Tunnel.
 - [docs/pwa-plan.md](docs/pwa-plan.md) — Plan and progress of the React, Vite and TypeScript PWA.
 - [docs/railway.md](docs/railway.md) — Cloud models, and running the gateway on Railway.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Extended architecture and long-term design plan.
-- Licensed under the [MIT License](LICENSE).
+- [ARCHITECTURE.md](ARCHITECTURE.md) — What is built, with diagrams, and the long-term design plan.
+- Licensed under the [MIT License](LICENSE). The Docker build adds the viewer of [draw.io](https://github.com/jgraph/drawio), which is under the Apache License 2.0.

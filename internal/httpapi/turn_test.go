@@ -564,3 +564,44 @@ func TestTurn_LongDocuments(t *testing.T) {
 		t.Errorf("an oversized document got %d", code)
 	}
 }
+
+// A message that no longer fits is looked up when the question needs it, in saved and in temporary chats.
+func TestTurn_RecallsEarlierMessages(t *testing.T) {
+	alice, model, _, _ := newTurnServer(t)
+	history := []obj{{"role": "user", "content": "The staging server is called blue-heron."}, {"role": "assistant", "content": "Noted."}}
+	for range 12 {
+		history = append(history, obj{"role": "user", "content": "Tell me more."}, obj{"role": "assistant", "content": strings.Repeat("It depends on many things. ", 40)})
+	}
+	question := "What did I say the staging server is called?"
+	check := func(route string, started obj) {
+		t.Helper()
+		_, _, events := alice.raw("GET", started["events_url"].(string), nil)
+		if !strings.Contains(string(events), `"recalled_messages":`) || !strings.Contains(string(events), `"dropped_messages":`) {
+			t.Errorf("%s: the page was not told what was left out", route)
+		}
+		msgs := model.last().Messages
+		if got := msgs[len(msgs)-1].Content; !strings.Contains(got, "blue-heron") || !strings.HasSuffix(got, question) || len(msgs) >= len(history) {
+			t.Errorf("%s: %d messages, and the question went as %q", route, len(msgs), got)
+		}
+	}
+
+	_, branch := alice.newConversation("a")
+	for _, m := range history {
+		if code, out := alice.do("POST", "/api/branches/"+branch+"/messages", m); code >= 300 {
+			t.Fatalf("append: %d %v", code, out)
+		}
+	}
+	check("saved", alice.turn(branch, obj{"content": question}))
+	saved, _ := alice.thread(branch)
+	for _, m := range saved {
+		if strings.Contains(m["content"].(string), "untrusted_data") {
+			t.Error("the looked up text was saved with the question")
+		}
+	}
+
+	code, started := alice.do("POST", "/api/chat/generations", obj{"messages": append(history, obj{"role": "user", "content": question})})
+	if code != http.StatusAccepted {
+		t.Fatalf("temporary chat: %d %v", code, started)
+	}
+	check("temporary", started)
+}

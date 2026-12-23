@@ -116,7 +116,7 @@ func TestListSkills(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var out struct{ Skills []map[string]any }
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Skills) < 5 || out.Skills[0]["id"] != "code-review" {
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Skills) < 5 || out.Skills[0]["id"] != "architecture" {
 		t.Fatalf("got %v %v", out, err)
 	}
 	if _, leaked := out.Skills[0]["Guidance"]; leaked {

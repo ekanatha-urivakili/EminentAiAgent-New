@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/chat"
 	"github.com/eminentai/eminentai-local/internal/config"
 	"github.com/eminentai/eminentai-local/internal/crypto"
+	"github.com/eminentai/eminentai-local/internal/diagrams"
 	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
@@ -200,6 +202,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /connect/buffer", s.handleUI) // Buffer sends the browser back here
 	s.mux.Handle("GET /app/", webui.Handler())
 	s.mux.Handle("GET /app", http.RedirectHandler("/app/", http.StatusFound))
+	s.mux.Handle("GET /diagrams/", diagrams.Handler("/diagrams/"))
 	s.mux.HandleFunc("GET /carousel", s.handleCarouselUI)
 	s.mux.HandleFunc("POST /api/carousel", s.handleCarousel)
 	s.mux.HandleFunc("GET /livez", s.handleLivez)
@@ -393,7 +396,7 @@ type statelessDocument struct {
 	Text string `json:"text"`
 }
 
-// fitStateless builds the prompt of a chat with documents the same way as for a saved chat.
+// fitStateless builds the prompt of a chat that is not saved the same way as for a saved one.
 func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs []statelessMessage) {
 	var system []string
 	var turns []prompt.ChatTurn
@@ -410,7 +413,9 @@ func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs 
 	}
 	newest := &turns[len(turns)-1]
 	decision := routing.Route(newest.Content, req.ManualIntent, req.HasImageAttachment)
-	newest.PromptSuffix = decision.StyleHint
+	if newest.Role == "user" {
+		newest.PromptSuffix = decision.StyleHint
+	}
 	req.Decision = &decision
 	built, _, fit := prompt.BuildChat(strings.Join(system, "\n"), turns, s.contextTokens(ctx, req.Model))
 	req.Messages = built
@@ -447,7 +452,7 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Screen every client-supplied turn, since history is as untrusted as the latest message.
-	textBytes, hasImage, hasDocument := 0, false, false
+	textBytes, hasImage := 0, false
 	messages := make([]ollama.Message, 0, len(payload.Messages))
 	for _, m := range payload.Messages {
 		if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
@@ -467,7 +472,6 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "a document can have up to 1 MB of text"})
 				return
 			}
-			hasDocument = true
 		}
 		messages = append(messages, m.Message)
 		textBytes += len(m.Content)
@@ -496,7 +500,7 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 		Think:              payload.Think,
 		IdempotencyKey:     strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 	}
-	if hasDocument {
+	if slices.ContainsFunc(messages, func(m ollama.Message) bool { return m.Role != "system" }) {
 		s.fitStateless(r.Context(), &start, payload.Messages)
 	}
 	gen, decision, err := s.manager.Start(start)

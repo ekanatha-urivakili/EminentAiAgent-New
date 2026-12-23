@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/ollama"
@@ -16,6 +17,7 @@ const (
 
 	bytesPerToken      = 3    // low on purpose, so code and non-Latin text also fit
 	imageTokens        = 1000 // room kept for one attached image
+	minShortened       = 900  // bytes; a shorter rest of a message says too little
 	gapMark            = "[... text left out ...]\n"
 	docOverheadBytes   = 128 // delimiters around a document
 	instructionsHeader = "\n\nThe user set these preferences for tone and content. Follow them unless they conflict with the rules above:\n"
@@ -34,6 +36,8 @@ type ChatTurn struct {
 	PromptSuffix string
 	Documents    []Document
 	Images       []string // base64
+
+	recalled string // parts of earlier messages, in front of the newest question
 }
 
 // Excerpt tells which part of a long document was sent.
@@ -46,20 +50,24 @@ type Excerpt struct {
 
 // Fit reports what did not fit in the model's context, so the UI can say so instead of hiding it.
 type Fit struct {
-	DroppedMessages int       `json:"dropped_messages,omitempty"`
-	Excerpts        []Excerpt `json:"excerpts,omitempty"`
-	UnreadFiles     []string  `json:"unread_files,omitempty"`
+	DroppedMessages   int `json:"dropped_messages,omitempty"`
+	RecalledMessages  int `json:"recalled_messages,omitempty"`  // of the dropped and shortened ones, those looked up for the question
+	ShortenedMessages int `json:"shortened_messages,omitempty"` // sent with their middle left out
+
+	Excerpts    []Excerpt `json:"excerpts,omitempty"`
+	UnreadFiles []string  `json:"unread_files,omitempty"`
 }
 
 // Complete reports whether the whole conversation was sent.
 func (f Fit) Complete() bool {
-	return f.DroppedMessages == 0 && len(f.Excerpts) == 0 && len(f.UnreadFiles) == 0
+	return f.DroppedMessages == 0 && f.ShortenedMessages == 0 && len(f.Excerpts) == 0 && len(f.UnreadFiles) == 0
 }
 
 // BuildChat turns a saved branch into model messages that fit in contextTokens. The newest turn always
 // goes along; older turns are added from newest to oldest while there is room. Documents stay whole in
 // their own message when all of them fit. Otherwise the parts that match the newest question go with
-// that question, which leaves the earlier messages unchanged and so keeps them in the prefix cache.
+// that question, which leaves the earlier messages unchanged and so keeps them in the prefix cache. The
+// same goes for what recall finds in the turns that were left out.
 func BuildChat(instructions string, turns []ChatTurn, contextTokens int) ([]ollama.Message, string, Fit) {
 	if contextTokens <= 0 {
 		contextTokens = DefaultContextTokens
@@ -71,31 +79,82 @@ func BuildChat(instructions string, turns []ChatTurn, contextTokens int) ([]olla
 	// A quarter of the window is kept for the reply.
 	budget := contextTokens*3/4*bytesPerToken - len(system)
 
-	msgs, dropped := fill(turns, budget, wholeDocuments)
-	fit := Fit{DroppedMessages: dropped}
-	if !documentsFit(turns, msgs, dropped, budget) {
-		msgs, fit = fillWithExcerpts(turns, budget)
+	msgs, fit := assemble(turns, budget)
+	if fit.DroppedMessages+fit.ShortenedMessages > 0 {
+		room := budget / 3
+		left, last := fit.DroppedMessages, len(turns)-1
+		freed := 0
+		if fit.ShortenedMessages > 0 { // it frees only what was sent of it, and is searched for the rest
+			freed = len(msgs[len(msgs)-1].Content)
+			left++
+		}
+		for ; left < last && freed < room; left++ { // these make room for what is recalled
+			freed += len(turns[left].Content)
+		}
+		previous := ""
+		for _, t := range turns[:last] {
+			if t.Role == "user" {
+				previous = t.Content
+			}
+		}
+		if text, n := recall(turns[:left], turns[last].Content, previous, room); n > 0 {
+			turns = slices.Clone(turns)
+			turns[last].recalled = text
+			msgs, fit = assemble(turns, budget)
+			fit.RecalledMessages = n
+		}
 	}
 	msgs = append(msgs, ollama.Message{Role: "system", Content: system})
 	slices.Reverse(msgs)
 	return msgs, version(system), fit
 }
 
-// fill renders turns from newest to oldest until the budget is used up, and returns them in that order
-// with the number of turns left out. before returns the text to put in front of a turn's own text.
-func fill(turns []ChatTurn, budget int, before func(ChatTurn) string) (msgs []ollama.Message, dropped int) {
+// assemble returns the messages from newest to oldest.
+func assemble(turns []ChatTurn, budget int) ([]ollama.Message, Fit) {
+	msgs, fit := fill(turns, budget, wholeDocuments)
+	if !documentsFit(turns, msgs, fit.DroppedMessages, budget) {
+		return fillWithExcerpts(turns, budget)
+	}
+	return msgs, fit
+}
+
+// fill renders turns from newest to oldest until the budget is used up, and returns them in that order. The
+// first turn that is too long is shortened when enough room is left, so that one long reply does not hide
+// everything before the question. before returns the text to put in front of a turn's own text.
+func fill(turns []ChatTurn, budget int, before func(ChatTurn) string) (msgs []ollama.Message, fit Fit) {
 	msgs = make([]ollama.Message, 0, len(turns)+1)
 	for i := len(turns) - 1; i >= 0; i-- {
 		t := turns[i]
 		msg := ollama.Message{Role: t.Role, Content: before(t) + t.text(), Images: t.Images}
 		size := messageBytes(msg)
 		if size > budget && len(msgs) > 0 {
-			return msgs, i + 1
+			if budget < minShortened || len(t.Documents)+len(t.Images) > 0 {
+				return msgs, Fit{DroppedMessages: i + 1}
+			}
+			// In steps, because a cut that moved with every new message would make Ollama read the whole prompt again.
+			limit := minShortened
+			for 2*limit <= budget {
+				limit *= 2
+			}
+			return append(msgs, ollama.Message{Role: t.Role, Content: shorten(t.Content, limit)}), Fit{DroppedMessages: i, ShortenedMessages: 1}
 		}
 		budget -= size
 		msgs = append(msgs, msg)
 	}
-	return msgs, 0
+	return msgs, Fit{}
+}
+
+// shorten keeps the beginning and the end of a text.
+func shorten(text string, limit int) string {
+	limit -= len(gapMark) + 2
+	if len(text) <= limit {
+		return text
+	}
+	tail := len(text) - limit/3
+	for !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+	return text[:runeCut(text, limit-limit/3)] + "\n" + gapMark + text[tail:]
 }
 
 func messageBytes(m ollama.Message) int {
@@ -104,9 +163,9 @@ func messageBytes(m ollama.Message) int {
 
 func (t ChatTurn) text() string {
 	if t.PromptSuffix == "" {
-		return t.Content
+		return t.recalled + t.Content
 	}
-	return t.Content + "\n\n[Guidance: " + t.PromptSuffix + "]"
+	return t.recalled + t.Content + "\n\n[Guidance: " + t.PromptSuffix + "]"
 }
 
 func wholeDocuments(t ChatTurn) string {
@@ -165,8 +224,8 @@ func fillWithExcerpts(turns []ChatTurn, budget int) ([]ollama.Message, Fit) {
 	question.Documents = nil
 	question.Content = documentNames(newest) + text + newest.Content
 	rest := append(slices.Clone(turns[:len(turns)-1]), question)
-	var msgs []ollama.Message
-	msgs, fit.DroppedMessages = fill(rest, budget, documentNames)
+	msgs, sent := fill(rest, budget, documentNames)
+	fit.DroppedMessages, fit.ShortenedMessages = sent.DroppedMessages, sent.ShortenedMessages
 	return msgs, fit
 }
 

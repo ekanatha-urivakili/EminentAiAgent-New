@@ -1,6 +1,6 @@
 # Instagram Carousel Studio
 
-Open **+ → Instagram carousel** or **Settings → Carousel Studio** in EminentAI, or visit `http://localhost:5210/carousel`.
+Open **Create → Carousel Studio** in EminentAI, or visit `http://localhost:5210/carousel`.
 
 If that address shows `404 page not found`, the running gateway was built before this page existed. Rebuild it with `docker compose up -d --build gateway`.
 

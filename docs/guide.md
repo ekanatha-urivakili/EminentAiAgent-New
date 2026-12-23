@@ -1,6 +1,6 @@
 # EminentAI Web & PWA User Guide & FAQs
 
-A complete feature-by-feature guide — with ready-to-run examples for **Ollama local models**, **OpenAI API keys**, and **Claude (Anthropic) API keys** — for both the installable **PWA (`/app/`)** and the **Classic Web UI (`/`)**.
+A complete feature-by-feature guide — with ready-to-run examples for **Ollama local models**, **OpenAI API keys**, and **Claude (Anthropic) API keys** — for the **app (`/app/`)**. The few parts that are still in the **classic page** open from **More**.
 
 > **In-App Guide:** You can also search every feature, copy examples, and click **Try in Chat** or **Try in Agents** directly inside the app at **`/app/guide`** (or **More → Guide & FAQs**).
 
@@ -11,8 +11,8 @@ A complete feature-by-feature guide — with ready-to-run examples for **Ollama 
 1. [Models & API Keys (Ollama, OpenAI, Claude, Gemini, OpenRouter, Custom)](#1-models--api-keys)
 2. [Streaming Chat, Thinking, Branching & Model Comparison](#2-streaming-chat-thinking-branching--model-comparison)
 3. [Document & Image Attachments (PDF, DOCX, Code, Photos)](#3-document--image-attachments)
-4. [All 10 Text Slash Commands (Skills)](#4-all-10-text-slash-commands-skills)
-5. [All 12 Built-in AI Agents (PWA, Classic UI & CLI)](#5-all-12-built-in-ai-agents-pwa-classic-ui--cli)
+4. [All 29 Text Slash Commands and Diagrams](#4-all-29-text-slash-commands-and-diagrams)
+5. [All 12 Built-in AI Agents (App & CLI)](#5-all-12-built-in-ai-agents-app--cli)
 6. [Create Studio: Images, Photo Edits, Styles, Remix, GIFs & Video](#6-create-studio-images-photo-edits-styles-remix-gifs--video)
 7. [Instagram Carousel Studio (`/carousel`)](#7-instagram-carousel-studio-carousel)
 8. [Post with Buffer (MCP OAuth)](#8-post-with-buffer-mcp-oauth)
@@ -76,12 +76,11 @@ See [docs/railway.md](railway.md) for hosted Railway deployment steps.
 
 ## 2. Streaming Chat, Thinking, Branching & Model Comparison
 
-Available in **PWA (`/app/`)** and **Classic (`/`)**:
-
 - **Real-time SSE streaming**: Replies stream token-by-token and continue on the server even if you reload the page or switch tabs.
 - **Think toggle**: Turns on reasoning traces when supported by the selected model (e.g., `qwen3.5:4b`, Claude adaptive thinking, OpenAI reasoning).
 - **Compare models on the same turn**: Click **Answer again** (`↻`) on any reply and choose another model (e.g., compare local `qwen3.5:4b` against `anthropic/claude-opus-5-6` or `openai/gpt-6.2-sol`), then flip between versions with `< 1/2 >`.
 - **Edit & branch**: Click **Edit** on any user message to create a new branch without losing the original replies.
+- **Look back in a long chat**: Just ask, for example "what did I say about the staging server above?", or use `/recall`. When a chat no longer fits the model's context, the older messages are searched and the parts that match are given to the model. A note below the reply says how many messages were looked up or left out. Only the open chat is searched, and questions about order ("what did I ask before that?") are less reliable than questions about a topic.
 - **Delete individual message**: Remove a single user or assistant turn cleanly (Anthropic role alternation is preserved automatically).
 - **Share links**: Open the chat menu (`⋯`) → **Share** to freeze a read-only snapshot link you can revoke anytime.
 
@@ -110,12 +109,41 @@ Click **`+`**, drag-and-drop, or paste into the composer:
 
 ---
 
-## 4. All 10 Text Slash Commands (Skills)
+## 4. All 29 Text Slash Commands and Diagrams
 
-Type `/` in the chat box to pick a skill. Every skill appends strict grounding guidance to the newest message only (preserving Ollama KV-cache prefixes) and works identically with **Ollama**, **OpenAI**, and **Claude**.
+### Architecture and other diagrams
+
+1. Type `/architecture` and describe the system. The reply starts with a diagram, drawn by the viewer of [draw.io](https://github.com/jgraph/drawio), and explains the parts, the main request, the decisions and the risks.
+2. Ask for changes in plain words: `add a cache in front of the database`. You get the complete new diagram.
+3. Click the picture to enlarge it. **Show text** shows the source. **draw.io** saves a `.drawio` file, which you can open and edit in draw.io.
+
+`/diagram` draws other kinds, and any Mermaid block in a reply is drawn as well. Drawing happens on your machine: the text of a diagram is not sent to draw.io or anyone else. If a text cannot be drawn, you see the text and the reason.
+
+### The commands
+
+Type `/` in the chat box to pick a skill. Every skill adds its guidance to the newest message only (preserving Ollama KV-cache prefixes) and works with **Ollama**, **OpenAI**, and **Claude**.
 
 | Command | Purpose | Ready-to-Use Example |
 | --- | --- | --- |
+| `/architecture` | Design a system: a diagram drawn with draw.io, then parts, request flow, decisions and risks | `/architecture a food delivery app with a web app, orders, payments and courier tracking` |
+| `/diagram` | Flowchart, sequence, ER, state, class, Gantt chart or mind map | `/diagram a sequence of a login with a one-time code` |
+| `/api-design` | Endpoints, bodies and errors | `/api-design a booking API for meeting rooms` |
+| `/adr` | Write down a technical decision | `/adr use PostgreSQL or MongoDB for orders; two developers, reports matter` |
+| `/threat-model` | What could go wrong, and the defense | `/threat-model a page where customers upload invoices as PDF` |
+| `/sql` | Write or fix a query | `/sql orders(id, customer_id, total, created_at): the five best customers of each month` |
+| `/regex` | Build or explain a pattern | `/regex match 2026-12-23 but not 2026-13-01` |
+| `/commit-message` | Message from a diff | `/commit-message` *(followed by the diff)* |
+| `/pull-request` | Title and description for reviewers | `/pull-request` *(followed by the diff or the commits)* |
+| `/document-code` | Comments, or a README section | `/document-code` *(followed by the code)* |
+| `/user-stories` | Stories with acceptance criteria | `/user-stories customers can save a cart and return to it later` |
+| `/compare` | Weigh options and recommend one | `/compare Redis, NATS or PostgreSQL as a job queue; one server, 100 jobs a minute` |
+| `/brainstorm` | Ideas that differ from each other | `/brainstorm names for a running club in Lisbon` |
+| `/explain` | A topic in plain words | `/explain how a passkey works` |
+| `/email` | Draft an email or a reply | `/email to a supplier: the delivery is two weeks late, ask for a date` |
+| `/meeting-notes` | Decisions, tasks and open questions | `/meeting-notes` *(followed by notes or a transcript)* |
+| `/proofread` | Fix mistakes, change nothing else | `/proofread Their are three thing we needs to discus.` |
+| `/quiz` | Test yourself on a text or a topic | `/quiz the water cycle, 5 questions` |
+| `/recall` | Look up what was said earlier in this chat | `/recall which port did we choose for staging?` |
 | `/code-review` | Find correctness, concurrency & error bugs | `/code-review func getUser(db *sql.DB, id string) (*User, error) { row := db.QueryRow("SELECT name FROM users WHERE id = " + id); var u User; _ = row.Scan(&u.Name); return &u, nil }` |
 | `/security-review` | Identify exploitable vulnerabilities (OWASP) | `/security-review app.get("/download", (req, res) => res.sendFile("/var/data/" + req.query.file));` |
 | `/debug` | Trace error root cause + fix + verification | `/debug panic: assignment to entry in nil map` *(followed by code)* |
@@ -129,9 +157,9 @@ Type `/` in the chat box to pick a skill. Every skill appends strict grounding g
 
 ---
 
-## 5. All 12 Built-in AI Agents (PWA, Classic UI & CLI)
+## 5. All 12 Built-in AI Agents (App & CLI)
 
-Open the **Agents** tab in the PWA (`/app/agents`), the **Agents** view in Classic (`/`), or run `cmd/agent` from your terminal.
+Open the **Agents** tab (`/app/agents`), or run `cmd/agent` from your terminal.
 
 - **Allow a project folder first**: Agents see no files until you do.
   1. On the Mac, run `bash host/workspace.sh`, pick the folder that holds your projects, and run `./.start.sh`.
@@ -187,6 +215,8 @@ bash host/engines.sh video    # Wan 2.1 GIFs & 5s videos (~6.5 GB)
 ./.start.sh
 ```
 
+Everything here works in the app: pick a way to start in the **Create** tab, or type the command in any chat. A progress bar shows the work, **Stop** keeps what is done, and you can open other chats meanwhile. Keep the app itself open until the picture is ready.
+
 | Use Case | Example Command |
 | --- | --- |
 | Single image | `/generate-image a calm alpine lake at dawn, warm watercolor, soft mist` |
@@ -204,7 +234,7 @@ bash host/engines.sh video    # Wan 2.1 GIFs & 5s videos (~6.5 GB)
 
 ## 7. Instagram Carousel Studio (`/carousel`)
 
-Open **Create → Carousel Studio** in the PWA, **+ → Instagram carousel** in Classic, or visit `http://localhost:5210/carousel`.
+Open **Create → Carousel Studio**, or visit `http://localhost:5210/carousel`.
 
 - Draft 2–6 slides from:
   1. **My brief or source notes** — drafted with any selected **Ollama**, **OpenAI**, or **Claude** model.
@@ -227,8 +257,8 @@ Open **Create → Carousel Studio** in the PWA, **+ → Instagram carousel** in 
 
 ## 8. Post with Buffer (MCP OAuth)
 
-1. Open **Plugins** → **Buffer** → **Connect** and sign in with OAuth.
-2. Click any image or GIF in a saved chat → **Post**.
+1. Open **More → Plugins** → **Buffer** → **Connect** and sign in with OAuth. This part is in the classic page.
+2. There, click any image or GIF in a saved chat → **Post**.
 3. Pick your social channel, write your caption, attach additional images from the message if desired, and choose **Save as a draft** or **Add to the queue**.
 
 **Security boundary:** Only a human clicking **Post** can publish. No LLM or agent can invoke Buffer. See [docs/buffer.md](buffer.md).
@@ -281,8 +311,14 @@ With a Cloudflare Tunnel. You need a Cloudflare account and a domain on it. [The
 ### How do I cap OpenAI / Claude API costs?
 Set `CLOUD_MODELS` to allow only specific models, lower `CLOUD_CONTEXT_TOKENS` (default `128000`), keep `SETUP_TOKEN` set on any network-exposed gateway, and configure a monthly spending cap in your provider dashboard.
 
-### What is the difference between `/app/` (PWA) and `/` (Classic)?
-Both share the exact same database, session, and APIs. `/app/` is the installable React/TypeScript PWA with native Chats, Streaming, Attachments, Search, Sharing, Agents, Space, and Guide & FAQs. Create (images/GIFs/video), Projects, Plugins/Buffer, Dot, Voice, and full Settings open smoothly in the Classic page with a **Back to the app** link.
+### Why did the app ask me to open the classic page, and does it still?
+Pictures, GIFs and videos used to be made only in the classic page. The app makes them itself now, so it no longer asks, and `http://localhost:5210` leads to the app. Plugins and Buffer, Projects, Dot, Logs, voice, temporary chats and full settings are still in the classic page. They open only when you choose them in **More**, and **Back to the app** returns. Shared chat links and password links also open there.
+
+### Why is a diagram shown as text?
+The text is not valid, or the kind is not supported; the reason is below it. Ask "fix the diagram", or use a larger model. If every diagram shows as text, the gateway was built without its Dockerfile: run `./.start.sh --build`.
+
+### Can the model see everything I wrote earlier?
+It sees as much of the chat as fits its context, and local models load with a small one. Older messages are searched for what you ask about. If something is not found, use its words, or `/recall` with a few of them. The note below the reply says what was left out.
 
 ### Does the PWA cache my private chats offline?
 No. The service worker (`web/src/sw.ts`) caches only static build assets — never `/api/*`, messages, uploads, or files. Signing out deletes the app cache too.

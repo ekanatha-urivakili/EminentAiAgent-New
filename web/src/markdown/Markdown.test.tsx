@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../state/app', () => ({ openPicture: () => {} })); // needs a browser
+vi.mock('../state/app', () => ({ openPicture: () => {}, toast: () => {} })); // needs a browser
 const { Markdown } = await import('./Markdown');
+const { isDiagram } = await import('./draw');
 const html = (text: string) => renderToStaticMarkup(<Markdown text={text} />).replace(/^<div class="md">|<\/div>$/g, '');
 
 describe('Markdown', () => {
@@ -22,6 +23,16 @@ describe('Markdown', () => {
   });
   it('shows a code block that is still being written', () => {
     expect(html('```go\nfunc main')).toContain('<span class="hl-k">func</span> main');
+  });
+});
+
+describe('diagrams', () => {
+  it.each([
+    ['mermaid', 'flowchart TD\n a --> b', true], ['Mermaid', 'pie', true], ['drawio', '<mxfile><diagram/></mxfile>', true], ['xml', '  <mxGraphModel>', true],
+    ['xml', '<note/>', false], ['drawio', 'a box', false], ['go', 'mermaid', false], ['', 'flowchart TD', false],
+  ])('%s: %s', (lang, code, want) => expect(isDiagram(lang, code)).toBe(want));
+  it('stays readable as text until it is drawn', () => {
+    expect(html('```mermaid\nflowchart TD\n a["<b>x</b>"] --> b\n```')).toContain('<code>flowchart TD\n a[&quot;&lt;b&gt;x&lt;/b&gt;&quot;] --&gt; b</code>');
   });
 });
 
