@@ -16,6 +16,7 @@ var memberEvents = map[string]bool{
 	"image_generation_failed": true, "video_generation_failed": true, "image_engine_status_failed": true, "image_engine_stop_failed": true,
 	"chat_model_release_failed": true, "transcription_failed": true, "document_read_failed": true,
 	"data_key_invalid": true, "generation_save_failed": true, "generation_checkpoint_failed": true,
+	"job_search_failed": true, "job_digest_mail_failed": true, "inbox_failed": true,
 }
 
 // WithLogs enables the Logs page.

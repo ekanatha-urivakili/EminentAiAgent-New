@@ -13,11 +13,16 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
     init.headers = { ...headers, 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
+  return readReply<T>(fetch(path, init), path.startsWith('/api/auth/'));
+}
+
+/** signIn: here 401 is an answer about a password, and does not mean that the session ended. */
+export async function readReply<T>(request: Promise<Response>, signIn = false): Promise<T> {
   let resp: Response;
-  try { resp = await fetch(path, init); } catch { throw new ApiError('Your Mac cannot be reached.', 0); }
+  try { resp = await request; } catch { throw new ApiError('Your Mac cannot be reached.', 0); }
   const data = await resp.json().catch(() => null) as { error?: string; code?: string; mode?: string } | null;
   if (!resp.ok) {
-    if (resp.status === 401 && !path.startsWith('/api/auth/')) onSignedOut();
+    if (resp.status === 401 && !signIn) onSignedOut();
     const err = new ApiError(data?.error ?? `HTTP ${resp.status}`, resp.status, data?.code, data?.mode);
     if (!data && err.unreachable) err.message = 'Your Mac cannot be reached.'; // the error page of a tunnel
     throw err;

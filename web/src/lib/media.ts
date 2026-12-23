@@ -45,6 +45,9 @@ export function photoToChange(text: string, models: ModelList | null, attached: 
   return found.length === 1 ? found[0]! : null;
 }
 
+/** The id of a picture that is stored with a saved chat, or nothing. Only those can be posted. */
+export const uploadOf = (src: string) => /^\/api\/uploads\/([0-9a-f-]{36})$/i.exec(src)?.[1] ?? '';
+
 /** The chosen picture model. For a photo, one that can change photos. */
 export function imageModel(models: ModelList | null, chosen: unknown, edits = false) {
   const list = (models?.image_models ?? []).filter((m) => !edits || m.edits);

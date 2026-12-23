@@ -1,26 +1,43 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { Agents } from '../features/Agents';
+import { Archive } from '../features/Archive';
 import { Auth } from '../features/Auth';
 import { ChatList } from '../features/ChatList';
 import { ChatView } from '../features/ChatView';
 import { Create } from '../features/Create';
+import { Dot } from '../features/Dot';
 import { Guide } from '../features/Guide';
 import { More } from '../features/More';
+import { ProjectPage } from '../features/Projects';
 import { Space } from '../features/Space';
 import { applyUpdate } from '../pwa';
-import { app, routeOf, start } from '../state/app';
+import { app, routeOf, sharedToken, start, type Route } from '../state/app';
 import { chat } from '../state/chat';
 import { useStore } from '../state/store';
 import { Dialogs } from './Dialogs';
 import { Icon } from './Icon';
+import { later } from './later';
 import { Sidebar, TabBar } from './Navigation';
+
+// Seldom opened, so they do not make the start slower.
+const Data = later(() => import('../features/Data').then((m) => m.Data));
+const Inbox = later(() => import('../features/Inbox').then((m) => m.Inbox));
+const Jobs = later(() => import('../features/Jobs').then((m) => m.Jobs));
+const Logs = later(() => import('../features/Logs').then((m) => m.Logs));
+const Plugins = later(() => import('../features/Plugins').then((m) => m.Plugins));
+const Security = later(() => import('../features/Security').then((m) => m.Security));
+const Settings = later(() => import('../features/Settings').then((m) => m.Settings));
+const Shared = later<{ token: string }>(() => import('../features/Shared').then((m) => m.Shared));
+
+const PAGES: Partial<Record<NonNullable<Route['page']>, ComponentType>> = { guide: Guide, dot: Dot, plugins: Plugins, logs: Logs, settings: Settings, security: Security, data: Data, inbox: Inbox, jobs: Jobs };
 
 export function App() {
   const phase = useStore(app, (s) => s.phase);
   const theme = useStore(app, (s) => s.toast);
+  const [token] = useState(sharedToken);
   return (
     <>
-      {phase === 'ready' ? <Shell /> : phase === 'signed-out' ? <Auth /> : <Waiting phase={phase} />}
+      {token ? <Shared token={token} /> : phase === 'ready' ? <Shell /> : phase === 'signed-out' ? <Auth /> : <Waiting phase={phase} />}
       <Dialogs />
       <div className={'toast' + (theme ? ' show' : '')} role="status">{theme}</div>
     </>
@@ -29,18 +46,21 @@ export function App() {
 
 function Shell() {
   const route = routeOf(useStore(app, (s) => s.path));
+  const Page = (route.page && PAGES[route.page]) || More;
   const inChat = route.tab === 'chats' && !!route.chat;
-  useEffect(() => { document.getElementById('main')?.focus({ preventScroll: true }); }, [route.tab, inChat]);
+  const chats = route.tab === 'chats' && (inChat || (!route.project && !route.page));
+  useEffect(() => { document.getElementById('main')?.focus({ preventScroll: true }); }, [route.tab, route.page, route.project, inChat]);
   return (
     <div className={'app' + (inChat ? ' in-chat' : '')}>
       <Sidebar />
       <main id="main" tabIndex={-1}>
         <UpdateBanner />
-        {route.tab === 'chats' && !route.chat && <div className="only-narrow"><ChatList /></div>}
-        {route.tab === 'chats' && <div className={'chat-slot' + (inChat ? '' : ' only-wide')}><ChatView id={route.chat === 'new' ? '' : route.chat ?? ''} /></div>}
+        {chats && !inChat && <div className="only-narrow"><ChatList /></div>}
+        {chats && <div className={'chat-slot' + (inChat ? '' : ' only-wide')}><ChatView id={route.chat === 'new' || route.chat === 'temporary' ? '' : route.chat ?? ''} project={route.project} temporary={route.chat === 'temporary'} /></div>}
+        {route.tab === 'chats' && !chats && (route.page === 'archive' ? <Archive /> : <ProjectPage key={route.project} id={route.project!} />)}
         {route.tab === 'agents' && <Agents />}
         {route.tab === 'space' && <Space />}
-        {route.tab === 'more' && (route.page === 'guide' ? <Guide /> : <More />)}
+        {route.tab === 'more' && <Page />}
         {route.tab === 'create' && <Create />}
       </main>
       <TabBar />

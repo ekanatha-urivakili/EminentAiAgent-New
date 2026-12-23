@@ -104,3 +104,17 @@ func (d *DB) CompleteWork(ctx context.Context, id uuid.UUID, fencingVersion int6
 	}
 	return nil
 }
+
+// RetryWork gives a claimed item back, to be tried again later. After its last attempt ClaimWork retires it.
+func (d *DB) RetryWork(ctx context.Context, id uuid.UUID, fencingVersion int64, after time.Duration, reason string) error {
+	_, err := d.Pool.Exec(ctx, `
+		UPDATE work_items
+		   SET status = 'pending', lease_expires_at = NULL, updated_at = now(), last_error = $4,
+		       next_attempt_at = now() + ($3 * interval '1 millisecond')
+		 WHERE id = $1 AND fencing_version = $2 AND status = 'leased'
+	`, id, fencingVersion, after.Milliseconds(), reason)
+	if err != nil {
+		return fmt.Errorf("retry work: %w", err)
+	}
+	return nil
+}

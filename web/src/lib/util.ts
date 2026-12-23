@@ -62,6 +62,8 @@ export const picturesIn = (content: string) => [...content.matchAll(PICTURE)].ma
 /** The pictures of a message, without its videos. */
 export const picturesOf = (content: string) => [...content.matchAll(PICTURE)].filter((m) => !m[2]!.endsWith('?type=video')).map((m) => ({ name: m[1]!, src: m[2]! }));
 
+export const fileSize = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
 export function shortDate(iso: string): string {
   const date = new Date(iso);
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);

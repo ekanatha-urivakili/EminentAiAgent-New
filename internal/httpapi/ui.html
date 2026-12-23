@@ -2350,10 +2350,16 @@
       const answer = bufferReturn; bufferReturn = null;
       if (!answer) return;
       setView('plugins');
-      if (!answer.code) { toast('Buffer was not connected.'); return; }
-      try { await api('/api/buffer/complete', 'POST', answer); toast('Buffer is connected. Open a picture in a chat to post it.'); }
-      catch (err) { toast('Buffer was not connected: ' + err.message); }
-      await refreshPlugins();
+      let said = 'Buffer was not connected.';
+      if (answer.code) {
+        try { await api('/api/buffer/complete', 'POST', answer); said = 'Buffer is connected. Open a picture in a chat to post it.'; }
+        catch (err) { said = 'Buffer was not connected: ' + err.message; }
+      }
+      if (await appIsThere()) { // it shows this text on its own page
+        try { sessionStorage.setItem('eai.buffer', said); } catch (_) {}
+        location.replace('/app/plugins'); return;
+      }
+      toast(said); await refreshPlugins();
     }
     async function connectBuffer(e) {
       const btn = e.currentTarget; btn.disabled = true;
@@ -2892,7 +2898,7 @@
       const provider = modelProvider(currentModel());
       if (state.temporary) {
         $('greeting').textContent = 'Temporary chat';
-        $('greetSub').textContent = "This chat can reference memory, plugins, and custom instructions, but it won't appear in your history" + (provider ? `. ${provider} still receives your messages` : '');
+        $('greetSub').textContent = "This chat follows your custom instructions, but it won't appear in your history" + (provider ? `. ${provider} still receives your messages` : '');
       } else {
         const first = (state.profile.display_name || '').trim().split(/\s+/)[0];
         $('greeting').textContent = first ? `Hi ${first}, what can I help with?` : 'What can I help with?';
@@ -5117,9 +5123,10 @@
     // ---------- Boot ----------
     // The app at /app/ is the one to use. This page stays open for what the app sends here (?from=app), for shared
     // chats, password links and Buffer, whose addresses only this page reads, and without accounts or a built app.
+    const appIsThere = () => fetch('/app/', { method: 'HEAD' }).then((r) => r.ok, () => false);
     async function leaveForApp() {
       if (handover.has('from') || bufferReturn) return false; // the address of Buffer is replaced as soon as it is read
-      if (!await fetch('/app/', { method: 'HEAD' }).then((r) => r.ok, () => false)) return false;
+      if (!await appIsThere()) return false;
       location.replace(pathConv() ? '/app/c/' + pathConv() : '/app/');
       return true;
     }
@@ -5151,7 +5158,11 @@
     async function boot() {
       applyPrefs(); checkHealth(); setInterval(checkHealth, 30000);
       const share = location.hash.startsWith('#share=') ? location.hash.slice(7) : '';
-      if (share) { history.replaceState(null, '', location.pathname); return showSharedView(share); }
+      if (share) {
+        history.replaceState(null, '', location.pathname);
+        if (!handover.has('from') && await appIsThere()) { location.replace('/app/shared#' + share); return; } // still after the #, so it is never sent
+        return showSharedView(share);
+      }
       if (resetToken) { show($('authScreen'), true); show($('app'), false); showView('reset'); return; }
       try { const me = await api('/api/auth/me'); enterApp(me); }
       catch (err) {

@@ -14,7 +14,7 @@ Use `http://localhost:5210` or an `https` address, in the same browser from star
 
 ## Post
 
-1. Open a picture or GIF in a saved chat and press **Post**.
+1. Open a picture or GIF in a saved chat and press **Post with Buffer**. The button is there while Buffer is connected, switched on and set to **Ask**.
 2. Choose the channel, write the text, and add the other pictures of the message if you want them.
 3. **Save as a draft** (the default) puts it in Buffer for you to check. **Add to the queue** lets Buffer publish it at the next free time of that channel.
 

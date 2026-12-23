@@ -1,36 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { ask, box, narrow, reply, signUp, watch } from './kit';
 
-const narrow = (page: Page) => (page.viewportSize()?.width ?? 0) <= 860;
-const box = (page: Page) => page.getByRole('combobox', { name: 'Message' });
-const reply = (page: Page) => page.getByRole('article', { name: 'EminentAI', exact: true });
-
-async function signUp(page: Page) {
-  const email = `t${Date.now()}${Math.random().toString(36).slice(2, 7)}@example.com`;
-  await page.goto('/app/');
-  await page.getByRole('button', { name: 'Create an account' }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill('password1');
-  await page.getByLabel('Repeat the password').fill('password1');
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('heading', { name: 'Chats' }).filter({ visible: true })).toBeVisible();
-  return email;
-}
-async function ask(page: Page, text: string) {
-  if (narrow(page) && !(await box(page).isVisible())) await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
-  await box(page).fill(text);
-  await page.getByRole('button', { name: 'Send' }).click();
-}
-
-// A blocked script or style, or an error in the code, fails any test.
-let problems: string[] = [];
-test.beforeEach(async ({ page, context }) => {
-  problems = [];
-  // Every test is another visitor, or the limit of 10 new accounts a minute would stop them.
-  await context.setExtraHTTPHeaders({ 'X-Test-IP': '10.' + Array.from({ length: 3 }, () => Math.floor(Math.random() * 256)).join('.') });
-  page.on('pageerror', (err) => problems.push(err.message));
-  page.on('console', (msg) => { if (msg.type() === 'error' && !/Failed to load resource|ERR_|Fetch API cannot load|access control checks/i.test(msg.text())) problems.push(msg.text()); });
-});
-test.afterEach(() => expect(problems).toEqual([]));
+const problems = watch();
 
 test('signs up, chats, and finds the chat again', async ({ page }) => {
   const email = await signUp(page);
@@ -154,14 +125,14 @@ for (const [name, open] of [
 }
 
 // Buffer sends the browser back to an address that only the classic page reads.
-test('the return from Buffer stays in the classic page', async ({ page }) => {
+test('the return from Buffer ends on the page with the plugins', async ({ page }) => {
   await signUp(page);
   const finished = page.waitForRequest((r) => r.url().endsWith('/api/buffer/complete'));
   await page.goto('/connect/buffer?code=a-code&state=a-state');
   expect((await finished).postDataJSON()).toEqual({ code: 'a-code', state: 'a-state' });
   await expect(page.getByText(/^Buffer was not connected/)).toBeVisible(); // nobody asked Buffer for this code
-  await expect(page.getByRole('link', { name: 'Back to the app' }).first()).toBeAttached();
-  expect(new URL(page.url()).pathname).toBe('/');
+  await expect(page).toHaveURL('/app/plugins');
+  await expect(page.getByRole('heading', { name: 'Buffer' })).toBeVisible();
 });
 
 // The person opens another chat before the job has started. The new chat has to be in the list, or nobody could find it.
@@ -234,9 +205,10 @@ test.describe('before the picture engine is known', () => {
 
 test('deleting a chat stops the picture that is made for it', async ({ page }) => {
   await signUp(page);
-  await ask(page, '/generate-image a slow windmill');
+  await ask(page, '/generate-image an endless windmill');
   await expect(page.getByRole('progressbar', { name: 'Making pictures' })).toBeVisible();
-  const stopped = page.waitForEvent('requestfailed', { predicate: (r) => r.url().endsWith('/api/images/generations'), timeout: 2000 });
+  // The picture never finishes by itself, so the wait covers slow clicks too: only stopping it fails the request.
+  const stopped = page.waitForEvent('requestfailed', { predicate: (r) => r.url().endsWith('/api/images/generations'), timeout: 15000 });
   await page.getByRole('button', { name: 'Chat options' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
@@ -322,10 +294,14 @@ test('old addresses lead to the app, and the links that need the classic page st
   await page.goto(chat.replace('/app/c/', '/c/'));
   await expect(page).toHaveURL(chat);
   await expect(reply(page)).toBeVisible();
-  // A shared chat and a password link have their secret after the #, which only the classic page reads.
+  // Links with a secret after the # were given out with the old address. A shared chat opens in the app.
   const { path } = await page.evaluate(async (id) => (await fetch(`/api/conversations/${id}/share`, { method: 'POST' })).json(), chat.split('/').at(-1)!);
   await page.goto('about:blank');
   await page.goto(path);
+  await expect(page).toHaveURL(/\/app\/shared#/);
+  await expect(reply(page)).toContainText('Reply from');
+  await page.goto('about:blank');
+  await page.goto(path.replace('/#', '/?from=app#'));
   await expect(page.locator('#sharedThread')).toContainText('Reply from');
   await page.goto('about:blank');
   await page.goto('/#reset=abc');
@@ -478,6 +454,198 @@ test('the Guide has every step for the tunnel', async ({ page }) => {
   await expect(page.getByText(/http:\/\/gateway:8080\. Add nothing else/)).toBeVisible();
   await expect(page.getByText(/bash host\/tunnel\.sh https:/).filter({ visible: true }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+const list = (page: Page) => page.getByRole('region', { name: 'Chats', exact: true }).filter({ visible: true });
+const toList = async (page: Page) => { if (narrow(page)) await page.goto('/app/'); };
+
+test('projects: chats in them follow their instructions, move, and stay when the project goes', async ({ page }) => {
+  await signUp(page);
+  await ask(page, 'what do you know');
+  await expect(reply(page)).toContainText('All I got');
+  await expect(reply(page)).not.toContainText('pirate');
+  await toList(page);
+  await list(page).getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Name').fill('Treasure');
+  await page.getByLabel('Instructions').fill('Answer as a pirate');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(/\/app\/p\/[0-9a-f-]{36}$/);
+  const project = page.url();
+  await expect(page.getByRole('heading', { level: 1, name: 'Treasure' })).toBeVisible();
+  await expect(page.getByText('No chats yet. Start one here')).toBeVisible();
+
+  const inside = page.getByRole('region', { name: 'Chats of the project' });
+  await inside.getByRole('button', { name: 'New chat' }).click();
+  await expect(page.getByRole('heading', { name: 'New chat in Treasure' })).toBeVisible();
+  await page.reload(); // the address says where the chat will be
+  await box(page).fill('what do you know now');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(reply(page)).toContainText('Answer as a pirate');
+  await page.getByRole('button', { name: 'Open the project Treasure' }).click();
+  await expect(page).toHaveURL(project);
+  await expect(inside.getByRole('link')).toHaveCount(1);
+
+  // The older chat moves in, and from then on follows the instructions too.
+  await toList(page);
+  await list(page).getByRole('button', { name: 'Options for what do you know', exact: true }).click();
+  await page.getByRole('button', { name: 'Move to project' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Treasure' }).click();
+  await expect(page.getByText('Moved to Treasure')).toBeVisible();
+  await page.goto(project);
+  await expect(inside.getByRole('link')).toHaveCount(2);
+  await inside.getByRole('link', { name: /^what do you know(?! now)/ }).click();
+  await ask(page, 'what do you know');
+  await expect(reply(page).last()).toContainText('Answer as a pirate');
+
+  // Its documents are apart from the others.
+  await page.goto(project);
+  await page.locator('input[type=file][aria-label="Choose documents"]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer: Buffer.from('dig here') });
+  await expect(page.getByRole('link', { name: 'map.txt' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use in chat: map.txt' }).click();
+  await expect(page.getByRole('heading', { name: 'New chat in Treasure' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove map.txt' })).toBeVisible();
+  await tab(page, 'Space');
+  await expect(page.getByText(/· Treasure$/)).toBeVisible();
+
+  await page.goto(project);
+  await page.locator('#main').getByRole('button', { name: 'Options for Treasure' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL('/app/');
+  await expect(list(page).getByRole('link', { name: /what do you know/ })).toHaveCount(2);
+  await expect(list(page).getByRole('link', { name: /Treasure/ })).toHaveCount(0);
+  await page.goto(project);
+  await expect(page.getByText('This project no longer exists.')).toBeVisible();
+});
+
+test('archives a chat, finds it, and brings it back', async ({ page }) => {
+  await signUp(page);
+  await ask(page, 'old times');
+  await expect(reply(page)).toContainText('Reply from');
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(list(page).getByText('No chats yet.')).toBeVisible();
+  await list(page).getByRole('link', { name: 'Archived chats' }).click();
+  await expect(page).toHaveURL('/app/archive');
+  await page.locator('#main').getByRole('link', { name: 'old times' }).click();
+  await expect(reply(page)).toContainText('Reply from');
+  // Its title is not in the list, and still changes at the top.
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('good times');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'good times' })).toBeVisible();
+  await page.goBack();
+  await page.getByRole('button', { name: 'Restore good times' }).click();
+  await expect(page.getByText('No archived chats.')).toBeVisible();
+  await toList(page);
+  await expect(list(page).getByRole('link', { name: /good times/ })).toBeVisible();
+});
+
+test('a temporary chat remembers while it is open, and leaves nothing behind', async ({ page }) => {
+  await signUp(page);
+  const saves: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/(conversations|branches|uploads)/.test(r.url())) saves.push(r.url()); });
+  if (narrow(page)) await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: 'Temporary chat' }).click();
+  await expect(page.getByText('It is not saved')).toBeVisible();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type=file]').setInputFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: png }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('the word is heron') }]);
+  await expect(page.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible();
+  await box(page).fill('my secret');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(reply(page)).toContainText('Reply from');
+  await expect(page.getByRole('button', { name: 'Open picture: dot.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Good response' })).toHaveCount(0);
+
+  await ask(page, 'what do you know');
+  await expect(reply(page).last()).toContainText('my secret');
+  await expect(reply(page).last()).toContainText('the word is heron');
+  await expect(reply(page).last()).toContainText('(1 picture)');
+  await reply(page).last().getByRole('button', { name: 'Answer again' }).click();
+  await page.getByRole('button', { name: 'Use other:1b' }).click();
+  await expect(reply(page).last()).toContainText('my secret');
+  await expect(reply(page).last()).not.toContainText('(1 picture)'); // that model cannot see
+  await expect(reply(page)).toHaveCount(2);
+
+  // It is still there after a look at another tab, and it does not make pictures, which are saved.
+  await tab(page, 'More');
+  await tab(page, 'Chats');
+  await expect(reply(page)).toHaveCount(2);
+  await ask(page, '/generate-image a boat');
+  await expect(page.getByText('they are made in a normal chat')).toBeVisible();
+  await expect(box(page)).toHaveValue('/generate-image a boat');
+
+  // Leaving it stops the reply that nobody can read any more.
+  await box(page).fill('slow please');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Line 2 of the reply.')).toBeVisible();
+  const stopped = page.waitForRequest((r) => /\/api\/generations\/[^/]+\/cancel$/.test(r.url()));
+  await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
+  expect((await (await stopped).response())!.ok()).toBe(true);
+  await expect(page.getByText('my secret')).toHaveCount(0);
+  expect(saves).toEqual([]);
+  expect(await page.evaluate(async () => (await (await fetch('/api/conversations')).json()).conversations)).toEqual([]);
+  expect(await page.evaluate(async () => (await (await fetch('/api/files')).json()).files)).toEqual([]);
+});
+
+test('keeps notes in Dot, and counts the unread ones', async ({ page }) => {
+  await signUp(page);
+  await tab(page, 'More');
+  await page.getByRole('button', { name: /^Dot/ }).click();
+  await expect(page.getByText('No notes yet.')).toBeVisible();
+  for (const title of ['Book the train', 'Call Ana']) {
+    await page.getByRole('button', { name: 'New note' }).click();
+    await page.getByLabel('Title').fill(title);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+  }
+  const badge = page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).locator('.badge');
+  await expect(badge).toHaveText('2');
+  await page.getByRole('button', { name: 'Mark as read: Call Ana' }).click();
+  await expect(badge).toHaveText('1');
+  await page.getByRole('button', { name: 'Mark as unread: Call Ana' }).click();
+  await expect(badge).toHaveText('2');
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(badge).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Call Ana' }).click();
+  await expect(page.getByText('Call Ana', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Book the train', { exact: true })).toBeVisible();
+});
+
+test.describe(() => {
+  test.use({ serviceWorkers: 'block' }); // WebKit cannot fake a reply while one is active
+  // Buffer itself is never asked: these replies are made up.
+  test('posts a picture with Buffer only after the button is pressed', async ({ page }) => {
+    let connected = false;
+    await page.route('**/api/plugins', (route) => route.fulfill({ json: { plugins: [{ id: 'b', name: 'Buffer', config: { slug: 'buffer' }, enabled: true, policy_profile: 'ask', connected }] } }));
+    await page.route('**/api/buffer/channels', (route) => route.fulfill({ json: { channels: [{ id: 'yt', name: 'Clips', service: 'youtube', usable: false }, { id: 'ig', name: 'Boats', service: 'instagram', usable: true }] } }));
+    const posts: unknown[] = [];
+    await page.route('**/api/buffer/posts', (route) => {
+      posts.push(route.request().postDataJSON());
+      return posts.length === 1 ? route.fulfill({ status: 502, json: { error: 'Buffer said: the caption is missing' } }) : route.fulfill({ status: 201, json: { status: 'draft' } });
+    });
+    await signUp(page);
+    await ask(page, '/generate-image a red boat');
+    const picture = reply(page).getByRole('button', { name: 'Open picture: a red boat' });
+    await picture.click();
+    await expect(page.getByRole('button', { name: 'Share or save' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Post with Buffer' })).toHaveCount(0); // not connected
+    connected = true;
+    await page.reload();
+    await picture.click();
+    await page.getByRole('button', { name: 'Post with Buffer' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Post with Buffer' });
+    await expect(dialog.getByLabel('Channel')).toHaveValue('ig');
+    expect(posts).toEqual([]);
+    await dialog.getByRole('button', { name: 'Save draft in Buffer' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Buffer said: the caption is missing');
+    await dialog.getByLabel('Text').fill('Ahoy');
+    await dialog.getByRole('button', { name: 'Save draft in Buffer' }).click();
+    await expect(page.getByText('The draft is in Buffer')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(posts[1]).toEqual({ channel_id: 'ig', text: 'Ahoy', mode: 'draft', ai_made: true, pictures: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), alt: 'a red boat' }] });
+  });
 });
 
 async function signInAdmin(page: Page, browser: string) { // made by run.sh

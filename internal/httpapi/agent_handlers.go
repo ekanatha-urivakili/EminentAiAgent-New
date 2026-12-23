@@ -1,13 +1,17 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/eminentai/eminentai-local/internal/agent"
 	"github.com/eminentai/eminentai-local/internal/agents"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/store"
@@ -24,6 +28,36 @@ func (s *Server) agentOwner(w http.ResponseWriter, r *http.Request) (string, boo
 		return "", false
 	}
 	return owner, true
+}
+
+// noteApproval puts a note into Dot when an agent waits for its owner, unless the person switched that off. The note
+// names the tool and not its input, which can be the text of a file.
+func (s *Server) noteApproval(ownerID, agentID, runID string, pending agent.PendingApproval) {
+	user, err := uuid.Parse(ownerID)
+	if err != nil || s.db == nil {
+		return // without accounts there is no Dot
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	settings, err := s.db.GetSettings(ctx, user)
+	if err == nil {
+		wanted := struct {
+			Approvals *bool `json:"agent_approvals"`
+		}{}
+		if _ = json.Unmarshal(settings["notifications"], &wanted); wanted.Approvals != nil && !*wanted.Approvals {
+			return
+		}
+		name := agentID
+		if def, ok := agents.Lookup(agentID); ok {
+			name = def.Name
+		}
+		minutes := max(1, int(time.Until(pending.ExpiresAt).Round(time.Minute).Minutes()))
+		_, err = s.db.CreateNotification(ctx, user, name+" waits for your approval",
+			fmt.Sprintf("It wants to use %s. Open the run under Agents within %d minutes.", pending.Tool, minutes), "agent", "agent_run", runID)
+	}
+	if err != nil {
+		s.logger.Error("approval_note_failed", "error", err)
+	}
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {

@@ -1,6 +1,6 @@
 # EminentAI Web & PWA User Guide & FAQs
 
-A complete feature-by-feature guide — with ready-to-run examples for **Ollama local models**, **OpenAI API keys**, and **Claude (Anthropic) API keys** — for the **app (`/app/`)**. The few parts that are still in the **classic page** open from **More**.
+A complete feature-by-feature guide — with ready-to-run examples for **Ollama local models**, **OpenAI API keys**, and **Claude (Anthropic) API keys** — for the **app (`/app/`)**.
 
 > **In-App Guide:** You can also search every feature, copy examples, and click **Try in Chat** or **Try in Agents** directly inside the app at **`/app/guide`** (or **More → Guide & FAQs**).
 
@@ -257,23 +257,50 @@ Open **Create → Carousel Studio**, or visit `http://localhost:5210/carousel`.
 
 ## 8. Post with Buffer (MCP OAuth)
 
-1. Open **More → Plugins** → **Buffer** → **Connect** and sign in with OAuth. This part is in the classic page.
-2. There, click any image or GIF in a saved chat → **Post**.
+1. Open **More → Plugins** → **Buffer** → **Connect** and sign in with OAuth. You return to **Plugins** in the app.
+2. Open any image or GIF in a saved chat → **Post with Buffer**. The button is there once Buffer is connected.
 3. Pick your social channel, write your caption, attach additional images from the message if desired, and choose **Save as a draft** or **Add to the queue**.
 
-**Security boundary:** Only a human clicking **Post** can publish. No LLM or agent can invoke Buffer. See [docs/buffer.md](buffer.md).
+**Security boundary:** Only a human pressing the button in that dialog can publish. No LLM or agent can invoke Buffer. See [docs/buffer.md](buffer.md).
 
 ---
 
 ## 9. Space, Projects, Plugins, Dot Notifications, Voice & Search
 
 - **Space** (`/app/space`): **Project folders** holds the permissions for agents. **Documents** holds reference files (specs, API contracts, style guides) for more than one chat: upload, search, and press **Use in chat**.
-- **Projects**: Group related conversations with shared custom instructions and Space files.
+- **Projects**: Press **+** next to **Projects** in the chat list. The model gets a project's instructions with every message in its chats, after your personal ones. Move a chat with **⋯ → Move to project**. A project can have its own documents; a chat reads one after you press **Use in chat**.
+- **Archive**: **⋯ → Archive** takes a chat out of the list. **Archived chats**, at the end of the list, opens or restores it.
+- **Temporary chats**: In an empty new chat, press the ghost icon. The chat is not saved and is gone when you leave it. It can read pictures and documents, but not make pictures. A cloud model still receives the messages.
 - **Plugins & Connectors**: Manage per-tool policies (`Read-only`, `Ask`, `Blocked`) and connect Buffer.
-- **Dot**: View workspace alerts and notes (unread count badge appears on the **More** tab in the PWA).
-- **Voice Input & Read Aloud**: Click the microphone in the Classic composer to dictate locally via `whisper.cpp`, or play replies aloud.
+- **Dot** (**More → Dot**): Short notes to yourself, and from the app: new jobs that fit you, and agents that wait for your approval. Unread ones are counted on the **More** tab.
+- **Voice**: Press the microphone in the message box, speak, and press it again. The text appears in the box for you to check. It needs `bash host/engines.sh voice` once, and an `https` address or `localhost`. The recording is turned into text on your Mac and not stored. The speaker below a reply reads it aloud with a voice of your device.
 - **Full-Text Search**: Search across all saved chat messages from the Chats sidebar/list.
 - **Logs**: Inspect recent app errors (admin view) and your own sign-ins, security events, and agent step audit trail.
+- **Mail** (**More → Mail**): Mail that the app sent to your own address, such as password links and job digests. Opening one asks for your password or passkey if you signed in a while ago. Mail is kept until Mailpit restarts.
+
+### Job search
+
+**More → Jobs** finds jobs that fit you. It works with rules, not with a model.
+
+1. Under **Your search**, enter job titles and skills. Place, pay, days since posting, kind of work and words to avoid are optional.
+2. Under **Where it looks**, add a free key from [reed.co.uk/developers](https://www.reed.co.uk/developers/jobseeker), or import a JSON file with jobs. Your titles, skills and place are sent to Reed. A CV is optional and stays on your machine.
+3. Press **Search now**. Each job shows its points out of 100, the reasons and the risks. **Report** saves the list as a Markdown file.
+4. **Search every day** repeats this at a time you choose. New jobs that fit are noted in Dot, and by mail if you want.
+
+A file for the import looks like this. Only `title` and `company` are required.
+
+```json
+[{ "title": "Go engineer", "company": "Example Ltd", "location": "Leeds", "url": "https://example.com/jobs/1", "description": "Go and PostgreSQL, hybrid" }]
+```
+
+### Chats from the earlier EminentAi app
+
+```bash
+bash host/import.sh path/to/eminentai.db you@example.com --images path/to/Generated_images          # only counts
+bash host/import.sh path/to/eminentai.db you@example.com --images path/to/Generated_images --apply  # stores them
+```
+
+The app must be running and the account must exist. The old database is only read. You can run it again: a chat comes only once. Settings, passwords and agent runs of the old app are not imported.
 
 ---
 
@@ -294,7 +321,7 @@ Open **Create → Carousel Studio**, or visit `http://localhost:5210/carousel`.
 No. Only requests explicitly using a `provider/model` name (e.g., `openai/gpt-6.2-sol`, `anthropic/claude-opus-5-6`) are sent to that cloud provider. Local models stay on `127.0.0.1:11434`.
 
 ### Can I mix Ollama, OpenAI, and Claude in the same chat or across different agent runs?
-Yes. Switch models in the composer anytime, click **Answer again → Use <other model>** to compare replies side-by-side, and select any local or cloud model per run in **Agents** (`/app/agents`, Classic Agents, or `cmd/agent -model ...`).
+Yes. Switch models in the composer anytime, click **Answer again → Use <other model>** to compare replies side-by-side, and select any local or cloud model per run in **Agents** (`/app/agents`, or `cmd/agent -model ...`).
 
 ### Why does an agent pause for approval, and what does "Tainted" mean?
 Read-only tools run inside a network-less sandbox without interruption. Every `write_file` and `web.fetch` requires explicit human approval bound to the exact arguments and action digest (and frees the GPU lane while waiting). If an agent reads external web data, it is marked **Tainted** to defend against indirect prompt injection by forcing strict approval on sensitive follow-up steps.
@@ -311,8 +338,8 @@ With a Cloudflare Tunnel. You need a Cloudflare account and a domain on it. [The
 ### How do I cap OpenAI / Claude API costs?
 Set `CLOUD_MODELS` to allow only specific models, lower `CLOUD_CONTEXT_TOKENS` (default `128000`), keep `SETUP_TOKEN` set on any network-exposed gateway, and configure a monthly spending cap in your provider dashboard.
 
-### Why did the app ask me to open the classic page, and does it still?
-Pictures, GIFs and videos used to be made only in the classic page. The app makes them itself now, so it no longer asks, and `http://localhost:5210` leads to the app. Plugins and Buffer, Projects, Dot, Logs, voice, temporary chats and full settings are still in the classic page. They open only when you choose them in **More**, and **Back to the app** returns. Shared chat links and password links also open there.
+### What is the classic page, and do I need it?
+No. It is the earlier page of this app. Everything it does is in the app now, and the app never sends you there. Only links from password mails still open in it. Both use the same account and chats.
 
 ### Why is a diagram shown as text?
 The text is not valid, or the kind is not supported; the reason is below it. Ask "fix the diagram", or use a larger model. If every diagram shows as text, the gateway was built without its Dockerfile: run `./.start.sh --build`.
@@ -327,7 +354,7 @@ No. The service worker (`web/src/sw.ts`) caches only static build assets — nev
 WebAuthn forbids passkeys on bare IP addresses. Use `http://localhost:5210` on your Mac or your `https://` address on iPhone.
 
 ### How do I view local password-reset emails?
-Start with `./.start.sh --mailpit-ui` (or `compose.mailpit-ui.yaml`), open `http://127.0.0.1:18025`, then return to `docker compose up -d` when finished so Mailpit is closed again.
+If you are signed in on another device, open **More → Mail** there. Otherwise start with `./.start.sh --mailpit-ui` (or `compose.mailpit-ui.yaml`), open `http://127.0.0.1:18025`, then return to `docker compose up -d` when finished so Mailpit is closed again.
 
 ### How do I troubleshoot common errors?
 - **`refused the API key` (401)**: Check the exact environment variable named in the message (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.).

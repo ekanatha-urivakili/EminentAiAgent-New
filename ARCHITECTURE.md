@@ -30,7 +30,7 @@ flowchart TB
   subgraph client [Browser]
     APP["App at /app/<br/>React, TypeScript"]
     FRAME["Diagram frame at /diagrams/<br/>draw.io viewer, no session, no network"]
-    CLASSIC["Classic page<br/>what the app does not have yet"]
+    CLASSIC["Classic page<br/>links in mails, and fixes until it goes"]
   end
   subgraph docker [Docker]
     GW["gateway<br/>Go, net/http"]
@@ -52,7 +52,8 @@ flowchart TB
   APP -->|"diagram text"| FRAME
   GW -->|"pgx"| PG
   GW --> RD
-  GW -->|"SMTP"| MAIL
+  GW -->|"SMTP, and its HTTP API for the inbox"| MAIL
+  GW -.->|"job search, with your key"| REED["Reed<br/>optional"]
   GW -->|"Unix socket"| DOC
   GW -->|"Unix socket"| WS
   GW -.-> MCP
@@ -64,7 +65,7 @@ flowchart TB
 
 ### 0.2 A chat turn
 
-`internal/prompt` builds every prompt. The fixed preamble and the messages that were sent before stay the same from turn to turn, because Ollama reuses its cache only up to the first changed byte. Everything that belongs to one turn, such as the guidance of a slash command, documents and recalled messages, goes with the newest message.
+`internal/prompt` builds every prompt. The fixed preamble and the messages that were sent before stay the same from turn to turn, because Ollama reuses its cache only up to the first changed byte. Your own instructions and those of the chat's project follow the preamble in the system message, so they change only when you edit them or move the chat. Everything that belongs to one turn, such as the guidance of a slash command, documents and recalled messages, goes with the newest message.
 
 ```mermaid
 sequenceDiagram
@@ -85,6 +86,8 @@ sequenceDiagram
 ```
 
 **Recall** (`internal/prompt/recall.go`). Local models load with a small context, so a long chat does not fit. The newest messages are kept. The others are cut into passages and ranked with BM25, the same way as documents, and the best matches go in front of the question, wrapped as untrusted text and with their place in the chat. It needs no second model. `prompt.Fit` reports recalled, shortened and left-out messages, and the page shows them. Only the open branch is searched. Questions about the order of messages work less well than questions about a topic.
+
+**Temporary chats** (`web/src/state/chat.ts`, `web/src/lib/temporary.ts`) live in the page only. Each question sends the whole chat to `POST /api/chat/generations`, which builds the prompt in the same way and saves nothing. Pictures and documents travel with it instead of being uploaded. Opening another chat cancels a reply that is still being written.
 
 ### 0.3 Diagrams
 
@@ -137,14 +140,14 @@ flowchart LR
 | Agents | CloudWeGo Eino graph | Own loop in `internal/agent`, tools and limits in `internal/agents` and `internal/policy`. Eino is not used |
 | MCP | Official Go SDK | Own small client in `internal/mcp`, used for Buffer |
 | Database | sqlc, golang-migrate | Hand-written pgx in `internal/store`; own runner for the numbered files in `migrations/` |
-| Web | Existing React UI | New React app in `web/`, and the classic page `internal/httpapi/ui.html` for the rest. See [the plan](docs/pwa-plan.md) |
+| Web | Existing React UI | New React app in `web/`, with every feature. The classic page `internal/httpapi/ui.html` stays until step 6 of [the plan](docs/pwa-plan.md) |
 | Desktop | Tauri | Not built. The app installs from the browser |
 | Documents | PDF and Word | Built, in `doc-runner` |
-| Voice | Whisper, spoken replies | Built, in the classic page |
+| Voice | Whisper, spoken replies | Built. Replies are read aloud with the voices of the device |
 | Pictures | Infographics | Built and extended: sets, photo changes, styles, GIFs, video, carousels |
-| Mail | Inbox in the app | Password mails go to Mailpit. No inbox in the app |
-| Job search, CVs, digests | Section 4, SD-13 | Only scoring (`/api/jobs/score`). No sources, schedule or digest |
-| Import from the old app | `cmd/importer` | Not built |
+| Mail | Inbox in the app | Built: `internal/mail/inbox.go` reads Mailpit. Each account sees only mail to its own address |
+| Job search, CVs, digests | Section 4, SD-13 | Built: Reed, import of a JSON file, one CV, daily schedule, digest in Dot and by mail. No Slack or Gmail |
+| Import from the old app | `cmd/importer` | Built as `host/import.sh` and the gateway's `import-legacy` command: chats, pictures and documents. No settings, passwords or agent runs |
 | Phone | Not planned | Built: local certificate or Cloudflare Tunnel, see [docs/phone.md](docs/phone.md) |
 | Hosting | Not planned | Built: Railway with cloud models, see [docs/railway.md](docs/railway.md) |
 
@@ -224,7 +227,7 @@ flowchart TB
   end
 ```
 
-Only publish the gateway by default. The in-app Mailpit view uses an admin-only same-origin API, and a direct Mailpit UI port is an opt-in loopback mapping. The gateway-to-native reachability and LAN isolation check is mandatory on the installed Docker Desktop version. Use `host.docker.internal` for discovery and verify the adapter's actual bind and firewall behavior. If the verified container path cannot be made private, run the same Go gateway natively with Docker infrastructure and scoped, authenticated loopback-only data and mail ports. Keep the same browser origin and rerun the latency and security gates for that topology. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
+Only publish the gateway by default. The in-app mail view uses a same-origin API that shows each account only mail to its own address, also for the admin, because a password link signs in whoever holds it. A direct Mailpit UI port is an opt-in loopback mapping. The gateway-to-native reachability and LAN isolation check is mandatory on the installed Docker Desktop version. Use `host.docker.internal` for discovery and verify the adapter's actual bind and firewall behavior. If the verified container path cannot be made private, run the same Go gateway natively with Docker infrastructure and scoped, authenticated loopback-only data and mail ports. Keep the same browser origin and rerun the latency and security gates for that topology. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
 
 ### HLD-03 Request, compute, and unified memory lanes
 
@@ -651,6 +654,16 @@ Preserve microphone dictation, `whisper` health/start and multipart transcriptio
 
 ### LLD-10 Jobs, CVs and notifications
 
+**As built:** `internal/jobs` holds the rules without a database: matching, the Reed client, reading an imported file, the schedule and the Markdown report. `internal/jobrunner` runs a search, by hand or from a loop that looks once a minute. The tables are in migration 0009.
+
+- **Sources:** Reed with the person's own key, encrypted with `secrets/data_key`, and a JSON file that the person imports. Indeed has no open interface, so its jobs come only through such a file. There are no script adapters.
+- **Matching** uses rules, not a model, so a search takes no lease and works without Ollama. The CV is parsed by `doc-runner` and compared by its words. It never leaves the machine.
+- **Schedule:** one run for each account and local date, by a unique key. A missed run is made up for 12 hours; after that it is listed as skipped. A failed run is tried three times.
+- **Delivery:** a note in Dot, and a mail if the person wants one. The mail is claimed before it is sent, so it is sent at most once; if the connection breaks in between, it may be missing.
+- **Not built:** Slack and Gmail. Both need an account and an app registration of the person. `/api/jobs/score` is unchanged.
+
+The rest of this section is the plan.
+
 Preserve manual source health/status, settings, existing Indeed JSON ingest and script adapters, CV upload/list/delete, result filtering/scoring and Markdown report. Preserve location/postcode/radius, recency, title, skills, exclusions, employment type, work mode, salary/day rate and contract duration criteria. Use the existing scoring outputs as fixtures: normalized posts, recommendation, reasons, risks and rejection summary. Reed needs fixture and opt-in live contract tests. Indeed uses user-provided exports or an approved feed through scoped ingestion; validate and atomically apply replace mode. Keep credential masks in settings responses and never import executable script paths as trusted configuration.
 
 Add durable scheduling and report delivery as completion work. Use an IANA time zone and a unique occurrence per schedule and local date/time. During a repeated hour run once at the first occurrence. During a spring-forward gap use the first valid time that day. On startup, enqueue only the most recent missed occurrence within the configured catch-up window and show skipped runs in the UI. PostgreSQL claims and retries after restart. Store per-source errors for partial success and per-channel report delivery status. Slack and Gmail are explicit external adapters with user consent. Gmail alerts need a scoped read-only integration and synthetic fixtures. Slack delivery uses the outbox. If a delivery times out after a provider may have accepted it, show the outcome as unknown and follow provider idempotency support or require operator review. Mailpit is local capture for password resets and development notifications.
@@ -666,6 +679,8 @@ Reuse the current React/TypeScript UI and Zustand stores where useful. Isolate t
 Tauri 2 opens the same gateway origin with a narrow navigation and permission allowlist. The existing scaffold spawns a .NET sidecar. Target Tauri checks readiness and guides startup of the Compose stack, while the user/operator owns Docker lifecycle. Closing the window does not stop a shared stack. For local builds validate icons, DMG/app launch, startup failure, already-running mode, microphone, downloads and PWA behavior separately. Signing, notarization and updates gate wider distribution, and the source scaffold has no verified implementation for them.
 
 ### LLD-12 Auth, Mailpit and operations
+
+**As built:** `GET /api/inbox` lists mail to the exact address of the account, without its text. Reading or deleting one needs a recent confirmation of who is there, as other sensitive actions do, and is in the audit log. It exists only where `MAILPIT_URL` is set, which `compose.yaml` does. Mailpit keeps mail in memory, so a restart empties it. Someone who is signed out cannot open the inbox: for a password link they need another signed-in device or `compose.mailpit-ui.yaml`.
 
 - Gate first admin setup using an expiring one-use secret and a PostgreSQL uniqueness invariant for setup completion. Sessions use a host-only HttpOnly cookie with SameSite policy, CSRF and Origin checks for writes, and bounded expiry. Verify Secure cookie behavior at the chosen loopback origin or use trusted local HTTPS when required. Separate scoped machine credentials for API clients and Indeed ingest. Database validation remains authoritative for session revocation.
 - Preserve current user, register, sign-in/out, change password, forgot/reset, SMTP flow, in-app inbox/list/detail and readiness/start UX. Use a dedicated expiring single-use reset record and commit password update, session revocation and token consumption together. Store any reset link needed by the asynchronous mail worker in a short-lived protected outbox payload, then purge it upon completion or expiry. Mailpit stores reset messages locally behind auth or the explicit opt-in UI mapping. The in-app start action presents Compose status and documented startup when Mailpit is operator-managed.
@@ -1367,6 +1382,8 @@ flowchart LR
 Critical path is baseline → persisted chat → model/agent parity → cutover. Begin importer mapping and Tauri compatibility early to discover missing fixtures and host integration issues.
 
 ### 7.2 Import and side-by-side migration
+
+**As built:** `host/import.sh` takes a consistent copy of the old SQLite file with `sqlite3`, and streams rows as JSON lines to `gateway import-legacy`, which runs in a container of its own. It writes nothing without `--apply`. The person names the account that gets the chats. `import_ledger` (migration 0010) holds the old id of each chat, so a second import brings only new ones. Branches, times, pictures and documents come along. Old system prompts, settings, passwords, connectors, agent runs and job runs do not. The steps below are the plan.
 
 1. Locate configured SQLite path and its schema version, generated image storage, CV directory, settings rows and browser storage from the old origin. Generate inventory from a consistent read-only snapshot. Include a database backup rather than copying an active SQLite DB file while its side files are in use.
 2. Map original IDs, timestamps, branch relationships, message owners, agent runs and steps, connector definitions, policy rules, image metadata and attachments. Legacy conversations are effectively single-instance data. Require an explicit owner mapping for records without users and quarantine ambiguous rows. Keep ordinal conversation ordering, represent actual fork behavior, and flag ambiguous regenerate lineage for review. Maintain an import ledger keyed by source fingerprint and legacy IDs.

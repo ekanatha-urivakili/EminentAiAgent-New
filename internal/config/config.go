@@ -26,6 +26,8 @@ type Config struct {
 	SMTPHost          string
 	SMTPPort          string
 	SMTPFrom          string
+	MailOn            bool   // SMTP_HOST is set, so something receives the mail
+	MailpitURL        string // where the local mail server shows what it received; empty hides the inbox
 	SetupToken        string
 	MaxQueueDepth     int
 	MaxStreamDuration time.Duration
@@ -234,6 +236,8 @@ func Load() Config {
 		SMTPHost:          envOr("SMTP_HOST", "mailpit"),
 		SMTPPort:          envOr("SMTP_PORT", "1025"),
 		SMTPFrom:          envOr("SMTP_FROM", "no-reply@eminentai.local"),
+		MailOn:            envOr("SMTP_HOST", "") != "",
+		MailpitURL:        strings.TrimRight(envOr("MAILPIT_URL", ""), "/"),
 		SetupToken:        setupToken(public),
 		MaxQueueDepth:     8,
 		MaxStreamDuration: 10 * time.Minute,

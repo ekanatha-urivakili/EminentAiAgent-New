@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../shell/Icon';
 import { app, currentModel, labelOf, toast } from '../state/app';
 import { answerAgain, chat, deleteMessage, editMessage, live, rate, showVersion, type JobState } from '../state/chat';
 import { useStore } from '../state/store';
+import { speak, voice } from '../state/voice';
 
 export const MessageView = memo(function MessageView({ m, question }: { m: Message; question?: string }) {
   const [editing, setEditing] = useState(false);
@@ -19,7 +20,8 @@ export const MessageView = memo(function MessageView({ m, question }: { m: Messa
   const note = user ? '' : [stopped, notice].filter(Boolean).join(' ');
   return (
     <article className={'msg ' + (user ? 'user' : 'assistant')} aria-label={user ? 'You' : 'EminentAI'}>
-      {!!m.files?.length && <div className="files">{m.files.map((f) => <a key={f.id} className="file" href={'/api/files/' + f.id} target="_blank" rel="noopener"><Icon name="file" /><span>{f.name}</span></a>)}</div>}
+      {!!m.files?.length && <div className="files">{m.files.map((f, i) => (f.id ? <a key={f.id} className="file" href={'/api/files/' + f.id} target="_blank" rel="noopener"><Icon name="file" /><span>{f.name}</span></a>
+        : <div key={i} className="file"><Icon name="file" /><span>{f.name}</span></div>))}</div>}
       {!user && m.thinking && <details className="thinking" open={expand}><summary>Thinking</summary><div>{m.thinking}</div></details>}
       {m.content && (user ? <div className="bubble"><Markdown text={m.content} /></div> : <Markdown text={m.content} />)}
       {note && <p className="muted small">{note}</p>}
@@ -35,6 +37,8 @@ function Action({ icon, label, onClick, pressed, disabled }: { icon: IconName; l
 function Actions({ m, question, edit }: { m: Message; question?: string; edit(): void }) {
   const busy = useStore(chat, (s) => s.busy);
   const models = useStore(app, (s) => s.models);
+  const temporary = useStore(chat, (s) => s.temporary);
+  const speaking = useStore(voice, (s) => s.speaking === m.id);
   const user = m.role === 'user';
   const versions = m.siblings ?? [];
   const at = versions.indexOf(m.id);
@@ -50,7 +54,8 @@ function Actions({ m, question, edit }: { m: Message; question?: string; edit():
       </span>}
       <Action icon="copy" label="Copy" onClick={async () => { toast(await copyText(m.content) ? 'Copied' : 'Could not copy'); }} />
       {user && <Action icon="pencil" label="Edit" disabled={busy} onClick={edit} />}
-      {!user && <>
+      {!user && 'speechSynthesis' in window && <Action icon="speaker" label={speaking ? 'Stop reading' : 'Read aloud'} pressed={speaking} onClick={() => speak(m.id, m.content)} />}
+      {!user && !temporary && <>
         <Action icon="up" label="Good response" pressed={m.feedback === 1} onClick={() => void rate(m, 1)} />
         <Action icon="down" label="Bad response" pressed={m.feedback === -1} onClick={() => void rate(m, -1)} />
       </>}

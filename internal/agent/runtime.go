@@ -96,6 +96,7 @@ type Run struct {
 	execTool   ToolExecFn
 	remembered []policy.Rule
 	onStep     func(StepRecord, bool)
+	onPause    func(runID string, pending PendingApproval)
 
 	mu         sync.RWMutex
 	state      State
@@ -118,6 +119,11 @@ type Option func(*Run)
 // It is called synchronously from the run loop.
 func WithStepObserver(fn func(step StepRecord, tainted bool)) Option {
 	return func(r *Run) { r.onStep = fn }
+}
+
+// WithPauseObserver registers fn to hear when the run starts to wait for a person. It does not hold up the run.
+func WithPauseObserver(fn func(runID string, pending PendingApproval)) Option {
+	return func(r *Run) { r.onPause = fn }
 }
 
 // StartRun launches a new bounded agent run.
@@ -289,7 +295,11 @@ func (r *Run) loop(ctx context.Context) {
 				TaintForced:  dec.TaintOverride,
 				ExpiresAt:    time.Now().Add(approvalTTL),
 			}
+			pending := *r.pending
 			r.mu.Unlock()
+			if r.onPause != nil {
+				go r.onPause(r.id, pending)
+			}
 
 			timer := time.NewTimer(approvalTTL)
 			select {

@@ -40,6 +40,11 @@ const PATHS = {
   'finger': <><path d="M12 11v3a10 10 0 01-1.2 5M8.5 20.5A14 14 0 008.8 14v-3a3.2 3.2 0 016.4 0v2.5a17 17 0 01-.9 6M5.5 17.5a14 14 0 00.3-3.5v-3a6.2 6.2 0 0111.1-3.8M18.2 11v3a20 20 0 01-.4 4"/></>,
   'book': <><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></>,
   'shield': <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></>,
+  'ghost': <><path d="M5 21V11a7 7 0 0114 0v10l-2.5-2-2.2 2-2.3-2-2.3 2-2.2-2z"/><path d="M9.5 11h.01M14.5 11h.01"/></>,
+  'mic': <><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v5M8 22h8"/></>,
+  'speaker': <><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></>,
+  'mail': <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/></>,
+  'work': <><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2M3 12.5h18"/></>,
   'arrow-up-right': <><path d="M7 17L17 7M9 7h8v8"/></>,
 } satisfies Record<string, ReactNode>;
 

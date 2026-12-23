@@ -74,6 +74,20 @@ func (d *DB) GetProject(ctx context.Context, userID, projectID uuid.UUID) (Proje
 	return p, nil
 }
 
+// ProjectInstructions returns what the project of a chat asks for. It is empty for a chat without a project.
+func (d *DB) ProjectInstructions(ctx context.Context, userID, convID uuid.UUID) (string, error) {
+	var text string
+	err := d.Pool.QueryRow(ctx, `
+		SELECT p.instructions
+		  FROM conversations c JOIN projects p ON p.id = c.project_id AND p.user_id = c.user_id
+		 WHERE c.id = $1 AND c.user_id = $2
+	`, convID, userID).Scan(&text)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("get project instructions: %w", err)
+	}
+	return text, nil
+}
+
 // CreateProject inserts a new owner-scoped project.
 func (d *DB) CreateProject(ctx context.Context, userID uuid.UUID, name, description, instructions, color string) (Project, error) {
 	id := newUUIDv7()
