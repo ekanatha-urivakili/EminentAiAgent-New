@@ -9,7 +9,7 @@ const (
 	ProfileBlocked  PolicyProfile = "blocked"
 )
 
-// SuggestedConnector mirrors the 14 curated connector cards from the legacy catalog.
+// SuggestedConnector is one card of the connector catalog.
 type SuggestedConnector struct {
 	ID             string        `json:"id"`
 	Name           string        `json:"name"`
@@ -19,9 +19,13 @@ type SuggestedConnector struct {
 	Description    string        `json:"description"`
 }
 
-// SuggestedCatalog returns all 14 curated connectors verified in Section 6.2 of ARCHITECTURE.md.
+// BufferID names the one connector that the gateway can really sign in to. The others are cards only.
+const BufferID = "buffer"
+
+// SuggestedCatalog returns the curated connectors of Section 6.2 of ARCHITECTURE.md, and Buffer.
 func SuggestedCatalog() []SuggestedConnector {
 	return []SuggestedConnector{
+		{ID: BufferID, Name: "Buffer", Roles: []string{"product_manager"}, Transport: "streamable_http", DefaultProfile: ProfileAsk, Description: "Post pictures and GIFs to your social channels. Nothing is sent until you confirm it."},
 		{ID: "filesystem", Name: "Filesystem", Roles: []string{"developer"}, Transport: "builtin", DefaultProfile: ProfileAsk, Description: "Scoped read/write inside WORKSPACE_ROOT via sandboxed workspace-runner."},
 		{ID: "git", Name: "Git", Roles: []string{"developer"}, Transport: "stdio", DefaultProfile: ProfileReadOnly, Description: "Inspect diffs, branches, and commit history."},
 		{ID: "github", Name: "GitHub", Roles: []string{"developer", "engineering_manager"}, Transport: "streamable_http", DefaultProfile: ProfileAsk, Description: "Issues, pull requests, and repository search via Official MCP SDK."},

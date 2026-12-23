@@ -27,11 +27,11 @@ const (
 // imageGenerationPayload is what the /generate-image command sends.
 // Context is optional: the recent conversation, so the image can follow what was discussed.
 type imageGenerationPayload struct {
-	Model      string `json:"model,omitempty"`
-	Prompt     string `json:"prompt"`
-	Context    string `json:"context,omitempty"`
-	ChatModel  string `json:"chat_model,omitempty"`
-	RenderText bool   `json:"render_text,omitempty"` // the streaming client can render structured text as PNGs
+	Model   string `json:"model,omitempty"`
+	Prompt  string `json:"prompt"`
+	Context string `json:"context,omitempty"`
+	styleSource
+	RenderText bool `json:"render_text,omitempty"` // the streaming client can render structured text as PNGs
 	// Image is a base64 PNG or JPEG to change as the prompt says. Width and Height give the size of the
 	// result, so that it keeps the shape of the photo without the gateway parsing the file.
 	Image  string `json:"image,omitempty"`
@@ -95,7 +95,19 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 		source = raw
 	}
 
+	if !s.checkStyle(w, r, &payload.styleSource) {
+		return
+	}
+
 	stream := wantsLines(r)
+	if len(payload.StyleImages) > 0 && (!stream || source != nil) {
+		message := "a picture can be changed or used as an example of a style, not both at once"
+		if !stream {
+			message = "style_images needs the header Accept: " + linesType
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+		return
+	}
 	count, visualPrompt := 1, payload.Prompt
 	if stream {
 		count, visualPrompt = generatedPictureCount(payload.Prompt)
@@ -103,7 +115,7 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ask for 1 to 6 images at a time"})
 			return
 		}
-		if payload.RenderText && len(source) == 0 && imageTextPattern.MatchString(payload.Prompt) {
+		if payload.RenderText && len(source) == 0 && len(payload.StyleImages) == 0 && imageTextPattern.MatchString(payload.Prompt) {
 			s.handleTextPages(w, r, payload, count)
 			return
 		}
@@ -125,6 +137,11 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 	if stream {
 		out := startLines(w)
 		defer out.close()
+		prompt, done, ok := s.applyStyle(ctx, r, out, payload.styleSource, req.Prompt)
+		if !ok {
+			return
+		}
+		req.Prompt = prompt
 		reqs := make([]image.Request, count)
 		for i := range reqs {
 			reqs[i] = req
@@ -132,9 +149,7 @@ func (s *Server) handleImageGeneration(w http.ResponseWriter, r *http.Request) {
 				reqs[i].Prompt += fmt.Sprintf("\nCreate one standalone image, variation %d of %d. Use a distinct composition and a single panel.", i+1, count)
 			}
 		}
-		if err := s.images.Generate(ctx, reqs, func(p image.Progress) {
-			out.send(map[string]any{"progress": p})
-		}, out.picture); err != nil {
+		if err := s.images.Generate(ctx, reqs, out.progressFrom(done), out.picture); err != nil {
 			s.failLines(r, out, "image_generation_failed", err)
 			return
 		}
@@ -185,10 +200,6 @@ func (s *Server) handleTextPages(w http.ResponseWriter, r *http.Request, payload
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "a chat model is required to prepare readable image text"})
 		return
 	}
-	model := payload.ChatModel
-	if model == "" {
-		model = s.cfg.DefaultModel
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), remixPlanTimeout)
 	defer cancel()
 	out := startLines(w)
@@ -196,7 +207,7 @@ func (s *Server) handleTextPages(w http.ResponseWriter, r *http.Request, payload
 	if pages == nil {
 		out.send(map[string]any{"progress": remixProgress{Stage: "writing", Percent: 1}})
 		var err error
-		pages, err = remix.MakeTextPages(ctx, planner, s.ctrl, model, buildImagePrompt(payload.Prompt, payload.Context), count)
+		pages, err = remix.MakeTextPages(ctx, planner, s.ctrl, payload.ChatModel, buildImagePrompt(payload.Prompt, payload.Context), count)
 		if err != nil {
 			s.failLines(r, out, "image_text_failed", err)
 			return

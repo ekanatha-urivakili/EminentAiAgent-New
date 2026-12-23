@@ -68,7 +68,7 @@ Keep `DATA_KEY` safe. It encrypts the authenticator secrets, and those cannot be
 | --- | --- |
 | PDF and Word attachments | They need `doc-runner`, which shares a Unix socket with the gateway. Text files and pictures work. |
 | Agents on a workspace | `workspace-runner` needs a mounted project folder. |
-| Images, video, voice input | They need the engines on a Mac. |
+| Images, GIFs, video, voice input | They need the engines on a Mac. |
 | Password reset emails | The gateway sends mail without a login, which public mail servers refuse. |
 
 Run one replica. A reply that is being written lives in the memory of the instance that started it. For the same reason, a deploy cuts off replies that are not finished within 15 seconds.

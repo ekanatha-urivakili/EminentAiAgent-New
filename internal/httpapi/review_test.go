@@ -341,6 +341,9 @@ func (videoFunc) CanVideo(context.Context) bool { return true }
 func (v videoFunc) Video(ctx context.Context, prompt string, _ func(image.Progress)) ([]byte, error) {
 	return v.clip(ctx, prompt)
 }
+func (videoFunc) GIFs(context.Context, []string, func(image.Progress), func(int, []byte) error) error {
+	return image.ErrNoVideo
+}
 
 // A clip is stored for its owner, sent in ranges and never shown to another account.
 func TestAPI_VideoIsStoredForItsOwner(t *testing.T) {

@@ -48,6 +48,8 @@
 | 🎨 **Zero-Build Embedded UI** | Single-file HTML/CSS/JS workspace (`internal/httpapi/ui.html`) embedded directly into the Go gateway binary, locked down with a SHA-256 Content Security Policy. |
 | 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
+| 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
+| 📣 **Post with Buffer** | Connect Buffer's MCP server with OAuth and send pictures to your social channels, as a draft or to the queue. Only you can post, never a model. |
 | 🔌 **Plugins, Projects & Dot** | Database-backed Projects, Plugins/Connectors with per-tool policies (`Read-only` / `Ask`), Dot notifications, file storage, usage summaries, and user authentication. |
 | 🛡️ **Security by Default** | Host & Origin allow-lists (DNS rebinding & CSRF defense), prompt-injection untrusted-content wrapping (`guardrails`), strict JSON decoding for model outputs, per-user row isolation, `cap_drop: [ALL]`, and automatic log redaction. |
 | ⚡ **Tuned for 16 GB macOS** | Strict container memory limits, single-model GPU lease admission control (`internal/admission`), and prompt prefix-cache preservation to avoid costly Ollama model reloads. |
@@ -163,6 +165,7 @@ With a cloud model the gateway also runs on a server without a GPU. [Cloud model
 
 ```bash
 bash host/engines.sh          # everything, about 9.7 GB; or pick: flux, z-image, voice
+bash host/engines.sh video    # GIFs and videos, about 6.5 GB
 ./.start.sh
 ```
 
@@ -171,6 +174,12 @@ Ollama removed image generation in v0.32.6, so image models that you pulled with
 ### Slash Commands
 
 Type `/` in the message box. `/generate-image` makes a picture with the model chosen under **Settings → General**. Attach a photo and describe the change (`/generate-image make the background a beach`) to edit it instead; this uses FLUX.2 Klein. With a photo you can also leave the command out: "add a nose ring" edits the attached photo, or the one picture in the last exchange, while questions about a photo go to the chat model. Click any picture to zoom, save, copy, share or edit it. Every message has a delete button that removes just that message.
+
+Ask for several pictures with a number: `/generate-image 4 images of city landmarks`. Up to 6 for each message.
+
+`/style-images` draws something new in the look of 1 to 4 attached examples: `/style-images 3 images of a mountain village`. The chat model describes the style, and that text goes to the image model with your subject. The reply shows the description, so you can correct or reuse it.
+
+`/generate-gifs a paper boat rocking on gentle waves` makes a looping GIF of about 2 seconds; `2 GIFs of …` makes more, up to 3. Attach examples to use their look. [Pictures and GIFs](docs/images.md) explains all commands, with tips for prompts.
 
 `/remix-images` turns pictures you like into a new set: the same content in another theme, with a post text and a caption for each picture. Attach 1 to 4 pictures or screenshots, or paste a link, then name the theme and how many you want (1 to 6, otherwise 4): `/remix-images 5 images, retro travel poster`. The chat model reads the originals and writes a plan, and the pictures are drawn from that plan only, so faces, logos and watermarks are not copied. Its reply also lists the text of the original. The chat model must support vision.
 
@@ -181,6 +190,10 @@ A progress bar shows the real state of the engine for pictures, sets and videos.
 For Instagram carousels, open **+ → Instagram carousel**. [Carousel Studio](docs/carousel.md) drafts copy locally, lets you switch themes, and exports 1080 × 1350 slides. It also supports on-demand Google Trends news and configured X trends.
 
 `/generate-video` makes a 5 second portrait clip (480×832, no sound) from a description, with Wan 2.1 1.3B. Set it up with `bash host/engines.sh video` (about 6.5 GB), then `./.start.sh --build`. A clip takes about 8 minutes on an M2 Pro with 16 GB, and the page has to stay open. A chat reply sent meanwhile waits for the clip, and fails if the two together pass 10 minutes. The rest guide one chat reply: `/code-review`, `/security-review`, `/debug`, `/write-tests`, `/explain-code`, `/refactor`, `/summarize`, `/rewrite`, `/translate` and `/plan`.
+
+### Post with Buffer
+
+Open **Plugins**, press **Connect** next to Buffer and sign in. Then open a picture in a saved chat and press **Post**: choose a channel, write the text, and save it as a draft or add it to the queue. [Post with Buffer](docs/buffer.md) has the details and limits.
 
 ### Logs
 
@@ -334,14 +347,16 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── applog/                # Recent log entries for the Logs page
 │   ├── agent/ & agents/       # Agent runtime, 12-role catalog, planner & toolbox
 │   ├── auth/                  # Password hashing, sessions & authenticator codes
+│   ├── buffer/                # Posts to social channels through Buffer's MCP server
 │   ├── chat/                  # Streaming generation manager & event ring
 │   ├── config/                # Env & Docker secret config loader
 │   ├── docs/                  # PDF/DOCX parsers & doc-runner client
 │   ├── guardrails/            # Untrusted-content wrapping & strict JSON decoding
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
 │   ├── hostbridge/ & hostengine/ # Bridge client, and the engine supervisor inside the bridge
-│   ├── image/                 # Image model catalog, sd-server adapter & progress
+│   ├── image/                 # Image model catalog, sd-server adapter, GIF encoder & progress
 │   ├── llm/                   # Routes each model to Ollama or a cloud API (Anthropic, OpenAI, compatible)
+│   ├── mcp/                   # Small MCP client (Streamable HTTP) and its OAuth sign-in
 │   ├── policy/                # Tool & human-approval policy engine
 │   ├── prompt/                # Context-window budgeting & prompt assembly
 │   ├── qr/                    # QR codes for authenticator setup
@@ -349,7 +364,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── store/                 # PostgreSQL pgx data layer
 │   ├── voice/                 # Voice input checks & whisper-server adapter
 │   ├── webauthn/              # Passkey verification
-│   ├── remix/                 # Plans a new set of pictures from references
+│   ├── remix/                 # Plans a new set from references, and reads the style of examples
 │   ├── webtools/              # Hardened web fetcher & picture import
 │   └── workspace/             # Sandboxed workspace client/server
 └── migrations/                # Embedded PostgreSQL schema migrations
@@ -360,6 +375,9 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ## 📚 Additional Docs & License
 
 - [CLAUDE.md](CLAUDE.md) — Engineering rules, model-call constraints, and trust boundaries.
+- [docs/images.md](docs/images.md) — Pictures, styles and GIFs: commands, numbers and prompts.
+- [docs/buffer.md](docs/buffer.md) — Connect Buffer and post.
+- [docs/pwa-plan.md](docs/pwa-plan.md) — Proposal for a React, Vite and TypeScript PWA. Not built.
 - [docs/railway.md](docs/railway.md) — Cloud models, and running the gateway on Railway.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Extended architecture and long-term design plan.
 - Licensed under the [MIT License](LICENSE).

@@ -110,12 +110,9 @@ func (s *Server) handleRemix(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "attach 1 to 4 pictures to start from")
 		return
 	}
-	for _, b64 := range payload.Images {
-		raw, err := base64.StdEncoding.DecodeString(b64)
-		if mediaType, _ := detectImageType(raw); err != nil || len(raw) > maxUploadBytes || mediaType != "image/png" && mediaType != "image/jpeg" {
-			refuse(http.StatusBadRequest, "a picture could not be read: use PNG or JPEG files")
-			return
-		}
+	if !readablePictures(payload.Images) {
+		refuse(http.StatusBadRequest, "a picture could not be read: use PNG or JPEG files")
+		return
 	}
 	if _, err := guardrails.CheckInput(payload.Prompt); err != nil || len(payload.Prompt) > maxImagePromptBytes {
 		refuse(http.StatusRequestEntityTooLarge, "the description is too long")
@@ -161,15 +158,82 @@ func (s *Server) handleRemix(w http.ResponseWriter, r *http.Request) {
 	out.send(map[string]any{"plan": map[string]any{
 		"content": plan.Content, "description": plan.Description, "pictures": pictures,
 	}})
-	err = s.images.Generate(ctx, reqs, func(p image.Progress) {
-		p.Percent = remixPlanPercent + p.Percent*(100-remixPlanPercent)/100
-		out.send(map[string]any{"progress": p})
-	}, out.picture)
+	err = s.images.Generate(ctx, reqs, out.progressFrom(remixPlanPercent), out.picture)
 	if err != nil {
 		s.failLines(r, out, "image_generation_failed", err)
 		return
 	}
 	out.send(map[string]any{"done": true})
+}
+
+func readablePictures(encoded []string) bool {
+	for _, b64 := range encoded {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if mediaType, _ := detectImageType(raw); err != nil || len(raw) > maxUploadBytes || mediaType != "image/png" && mediaType != "image/jpeg" {
+			return false
+		}
+	}
+	return true
+}
+
+// styleSource is the optional part of a request for pictures or GIFs that names examples of a look.
+type styleSource struct {
+	StyleImages []string `json:"style_images,omitempty"` // base64 PNG or JPEG
+	ChatModel   string   `json:"chat_model,omitempty"`   // reads them
+}
+
+// checkStyle refuses examples that cannot be read, before anything runs. It reports whether to go on.
+func (s *Server) checkStyle(w http.ResponseWriter, r *http.Request, src *styleSource) bool {
+	if src.ChatModel == "" {
+		src.ChatModel = s.cfg.DefaultModel
+	}
+	if len(src.StyleImages) == 0 {
+		return true
+	}
+	message := ""
+	switch {
+	case len(src.StyleImages) > maxImagesPerTurn:
+		message = "attach 1 to 4 pictures as examples of the style"
+	case !readablePictures(src.StyleImages):
+		message = "a picture could not be read: use PNG or JPEG files"
+	case !s.modelCapabilities(r.Context(), src.ChatModel).vision:
+		message = src.ChatModel + " cannot read images. Choose a model with vision."
+	default:
+		return true
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+	return false
+}
+
+// applyStyle reads the examples, if there are any, and rewrites the prompt to draw its subject in their
+// style. It returns the part of the bar that this took, and ok is false when it ended the stream.
+func (s *Server) applyStyle(ctx context.Context, r *http.Request, out *lineStream, src styleSource, prompt string) (styled string, percent int, ok bool) {
+	if len(src.StyleImages) == 0 {
+		return prompt, 0, true
+	}
+	out.send(map[string]any{"progress": remixProgress{Stage: "styling", Percent: 1}})
+	planner, isModel := s.ollama.(remix.Model)
+	if !isModel {
+		s.failLines(r, out, "style_read_failed", errors.New("no chat model"))
+		return "", 0, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, remixPlanTimeout)
+	defer cancel()
+	style, err := remix.ReadStyle(ctx, planner, s.ctrl, src.ChatModel, src.StyleImages)
+	if err != nil {
+		s.failLines(r, out, "style_read_failed", err)
+		return "", 0, false
+	}
+	out.send(map[string]any{"style": style.Text()})
+	return style.Prompt(prompt), remixPlanPercent, true
+}
+
+// progressFrom sends the progress of an engine job that starts when the bar is already at done percent.
+func (s *lineStream) progressFrom(done int) func(image.Progress) {
+	return func(p image.Progress) {
+		p.Percent = done + p.Percent*(100-done)/100
+		s.send(map[string]any{"progress": p})
+	}
 }
 
 // picture sends a finished picture. Its signature is checked first, as the page shows and stores it.
@@ -205,9 +269,11 @@ func (s *Server) failLines(r *http.Request, out *lineStream, event string, err e
 		message = "too much is queued for the model, try again shortly"
 	case errors.Is(err, remix.ErrNoPlan):
 		message = remix.ErrNoPlan.Error()
-	case errors.Is(err, image.ErrNotSetUp), errors.Is(err, image.ErrUnknownModel), errors.Is(err, image.ErrCannotEdit):
+	case errors.Is(err, remix.ErrNoStyle):
+		message = remix.ErrNoStyle.Error()
+	case errors.Is(err, image.ErrNotSetUp), errors.Is(err, image.ErrUnknownModel), errors.Is(err, image.ErrCannotEdit), errors.Is(err, image.ErrNoVideo):
 		message = err.Error()
-	case event == "remix_plan_failed":
+	case event == "remix_plan_failed", event == "style_read_failed":
 		message = "the chat model could not read the pictures, try again"
 	}
 	out.send(map[string]string{"error": message})

@@ -2,9 +2,7 @@ package image
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/eminentai/eminentai-local/internal/hostbridge"
@@ -27,10 +25,12 @@ const (
 	videoLoRA    = "wan_self_forcing_1.3B.safetensors"
 )
 
-// VideoEngine makes short clips as WebM files.
+// VideoEngine makes short clips, as WebM files or as looping GIFs.
 type VideoEngine interface {
 	CanVideo(ctx context.Context) bool
 	Video(ctx context.Context, prompt string, onProgress func(Progress)) ([]byte, error)
+	// GIFs works like Engine.Generate: one after the other, each passed on when it is ready.
+	GIFs(ctx context.Context, prompts []string, onProgress func(Progress), onGIF func(int, []byte) error) error
 }
 
 // CanVideo reports whether every file of the video model is present.
@@ -51,40 +51,30 @@ func (a *SDServerAdapter) CanVideo(ctx context.Context) bool {
 	return st.Installed
 }
 
-// Video draws a clip from the prompt. It holds the GPU for minutes; ctx cancels the job.
-func (a *SDServerAdapter) Video(ctx context.Context, prompt string, onProgress func(Progress)) ([]byte, error) {
-	if !a.CanVideo(ctx) {
-		return nil, ErrNoVideo
-	}
-	body := map[string]any{
+// clipJob describes one job for the video model. format is a container that sd-server can write.
+func clipJob(prompt string, width, height, frames int, format string) map[string]any {
+	return map[string]any{
 		"model":  modelChoice{Recipe: "wan21-t2v", Models: map[string]string{"diffusion_model": videoModel, "t5xxl": videoEncoder, "tae": videoDecoder}},
 		"lora":   []map[string]any{{"path": videoLoRA, "multiplier": 1}},
-		"prompt": prompt, "width": videoWidth, "height": videoHeight, "video_frames": videoFrames, "fps": videoFPS,
+		"prompt": prompt, "width": width, "height": height, "video_frames": frames, "fps": videoFPS,
 		"sample_params": map[string]any{"sample_steps": videoSteps, "sample_method": "lcm", "flow_shift": 8, "guidance": map[string]any{"txt_cfg": 1}},
 		// Decoding all frames at once needs far more memory than the Mac has.
 		"vae_tiling_params": map[string]any{"enabled": true, "temporal_tiling": true, "tile_size_w": 256, "tile_size_h": 256,
 			// Short windows with little overlap smear the picture and double moving subjects.
 			"extra_tiling_args": "temporal_tile_frames=12,temporal_tile_overlap=4"},
-		"output_format": "webm",
+		"output_format": format,
 	}
-	var done job
+}
+
+// Video draws a clip from the prompt. It holds the GPU for minutes; ctx cancels the job.
+func (a *SDServerAdapter) Video(ctx context.Context, prompt string, onProgress func(Progress)) (clip []byte, err error) {
+	if !a.CanVideo(ctx) {
+		return nil, ErrNoVideo
+	}
 	t := newTracker(videoSpans, 1, onProgress)
-	err := a.withEngine(ctx, t, func() (err error) {
-		done, err = a.run(ctx, "/sdcpp/v1/vid_gen", body, maxVideoBytes*4/3+64<<10, t)
+	err = a.withEngine(ctx, t, func() (err error) {
+		clip, err = a.clip(ctx, clipJob(prompt, videoWidth, videoHeight, videoFrames, "webm"), t)
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	if done.Result == nil || done.Result.B64JSON == "" {
-		return nil, errors.New("sd-server completed the job without a video")
-	}
-	clip, err := base64.StdEncoding.DecodeString(done.Result.B64JSON)
-	if err != nil {
-		return nil, fmt.Errorf("decode sd-server video: %w", err)
-	}
-	if len(clip) > maxVideoBytes {
-		return nil, fmt.Errorf("sd-server video size %d is out of bounds", len(clip))
-	}
-	return clip, nil
+	return clip, err
 }

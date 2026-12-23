@@ -48,3 +48,26 @@ func TestRoute_PhotoTurnsNameTheEditCommand(t *testing.T) {
 		t.Errorf("the skill lost its own guidance: %+v", d)
 	}
 }
+
+func TestStyleReference_TellsExamplesFromEdits(t *testing.T) {
+	style, edit := regexp.MustCompile("(?i)"+StyleReference), regexp.MustCompile("(?i)"+PhotoEdit.Match)
+	for text, want := range map[string]bool{
+		"a red bicycle in this style":                             true,
+		"4 images of city landmarks in the same style":            true,
+		"a fox, use the style of the attached picture":            true,
+		"an owl with the look of these example images":            true,
+		"3 posters in the same art style":                         true,
+		"a lighthouse in this flat illustration style":            true,
+		"make the background a beach":                             false,
+		"add a hat in the same style":                             false,
+		"turn this into a watercolor painting":                    false,
+		"a portrait in the style of a 1920s poster":               false,
+		"in the style of Art Deco":                                false,
+		"change her hairstyle":                                    false,
+		"a picture of a person who looks at the photo on a table": false,
+	} {
+		if got := style.MatchString(text) && !edit.MatchString(text); got != want {
+			t.Errorf("%q: got %v, want %v", text, got, want)
+		}
+	}
+}
