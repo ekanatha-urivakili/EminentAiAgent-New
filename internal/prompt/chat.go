@@ -51,7 +51,7 @@ type Excerpt struct {
 // Fit reports what did not fit in the model's context, so the UI can say so instead of hiding it.
 type Fit struct {
 	DroppedMessages   int `json:"dropped_messages,omitempty"`
-	RecalledMessages  int `json:"recalled_messages,omitempty"`  // of the dropped ones, those looked up for the question
+	RecalledMessages  int `json:"recalled_messages,omitempty"`  // of the dropped and shortened ones, those looked up for the question
 	ShortenedMessages int `json:"shortened_messages,omitempty"` // sent with their middle left out
 
 	Excerpts    []Excerpt `json:"excerpts,omitempty"`
@@ -80,10 +80,15 @@ func BuildChat(instructions string, turns []ChatTurn, contextTokens int) ([]olla
 	budget := contextTokens*3/4*bytesPerToken - len(system)
 
 	msgs, fit := assemble(turns, budget)
-	if fit.DroppedMessages > 0 {
+	if fit.DroppedMessages+fit.ShortenedMessages > 0 {
 		room := budget / 3
 		left, last := fit.DroppedMessages, len(turns)-1
-		for freed := 0; left < last && freed < room; left++ { // these make room for what is recalled
+		freed := 0
+		if fit.ShortenedMessages > 0 { // it frees only what was sent of it, and is searched for the rest
+			freed = len(msgs[len(msgs)-1].Content)
+			left++
+		}
+		for ; left < last && freed < room; left++ { // these make room for what is recalled
 			freed += len(turns[left].Content)
 		}
 		previous := ""
@@ -126,7 +131,12 @@ func fill(turns []ChatTurn, budget int, before func(ChatTurn) string) (msgs []ol
 			if budget < minShortened || len(t.Documents)+len(t.Images) > 0 {
 				return msgs, Fit{DroppedMessages: i + 1}
 			}
-			return append(msgs, ollama.Message{Role: t.Role, Content: shorten(t.Content, budget)}), Fit{DroppedMessages: i, ShortenedMessages: 1}
+			// In steps, because a cut that moved with every new message would make Ollama read the whole prompt again.
+			limit := minShortened
+			for 2*limit <= budget {
+				limit *= 2
+			}
+			return append(msgs, ollama.Message{Role: t.Role, Content: shorten(t.Content, limit)}), Fit{DroppedMessages: i, ShortenedMessages: 1}
 		}
 		budget -= size
 		msgs = append(msgs, msg)

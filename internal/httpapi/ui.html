@@ -2731,32 +2731,35 @@
     // What comes back is only used as the source of an <img>. The new app has the same in markdown/draw.ts.
     const isDiagram = (lang, code) => /^mermaid$/i.test(lang) || (/^(drawio|xml)$/i.test(lang) && /^\s*<(mxfile|mxGraphModel)[\s>]/.test(code));
     const drawn = new Map(); const drawing = new Map();
-    let diagramFrame = null; let closeDiagramFrame = () => {}; let lastDrawing = 0;
+    let diagramFrame = null; let lastDrawing = 0;
     let liveDiagrams = null; // while a reply is written, its text is rendered again and again; the pictures stay
-    const late = (what) => new Promise((_, reject) => setTimeout(() => reject(new Error(what)), 10000));
+    const late = (what, wait = 10000) => new Promise((_, reject) => setTimeout(() => reject(new Error(what)), wait));
     function openDiagramFrame() {
       const el = h('iframe', { sandbox: 'allow-scripts', 'aria-hidden': 'true', tabindex: '-1', title: 'Draws diagrams', class: 'diagram-frame', src: '/diagrams/' });
+      let hear;
+      // Closes this frame only. A drawing that is late must not close the frame that replaced it.
+      const close = () => { removeEventListener('message', hear); el.remove(); if (diagramFrame === opened) diagramFrame = null; };
       const ready = new Promise((resolve, reject) => {
-        const hear = (e) => {
+        hear = (e) => {
           if (e.source !== el.contentWindow) return;
-          if (e.data.ready === true) resolve(el.contentWindow);
+          if (e.data.ready === true) resolve({ to: el.contentWindow, close });
           else if (e.data.ready === false) reject(new Error('the diagram viewer is not part of this build'));
           else drawing.get(e.data.id)?.(e.data);
         };
         addEventListener('message', hear);
-        closeDiagramFrame = () => { removeEventListener('message', hear); el.remove(); diagramFrame = null; };
       });
       document.body.append(el);
-      return Promise.race([ready, late('the diagram viewer did not load')]).catch((err) => { closeDiagramFrame(); throw err; });
+      const opened = Promise.race([ready, late('the diagram viewer did not load', 60000)]).catch((err) => { close(); throw err; });
+      return opened;
     }
     async function drawDiagram(code) {
       if (drawn.has(code)) return drawn.get(code);
-      const to = await (diagramFrame ??= openDiagramFrame());
+      const { to, close } = await (diagramFrame ??= openDiagramFrame());
       const id = ++lastDrawing;
       const answer = await Promise.race([
         new Promise((resolve) => { drawing.set(id, resolve); to.postMessage({ id, code }, '*'); }),
         late('drawing took too long'),
-      ]).catch((err) => { closeDiagramFrame(); throw err; }).finally(() => drawing.delete(id));
+      ]).catch((err) => { close(); throw err; }).finally(() => drawing.delete(id));
       if (!answer.svg) throw new Error(answer.error || 'the diagram could not be read');
       const out = { src: 'data:image/svg+xml;base64,' + btoa(Array.from(new TextEncoder().encode(answer.svg), (b) => String.fromCharCode(b)).join('')), file: answer.file };
       drawn.set(code, out);
@@ -3865,7 +3868,7 @@
       }
       if (fit.unread_files) parts.push(`${fit.unread_files.join(', ')} did not fit.`);
       if (fit.dropped_messages) parts.push(`${fit.dropped_messages} oldest message(s) did not fit${fit.recalled_messages ? `; parts of ${fit.recalled_messages} earlier message(s) were looked up for this answer` : ''}.`);
-      if (fit.shortened_messages) parts.push('A long earlier message was shortened.');
+      if (fit.shortened_messages) parts.push(`A long earlier message was shortened${fit.recalled_messages && !fit.dropped_messages ? ', and the parts that match were looked up for this answer' : ''}.`);
       return parts.join(' ');
     }
     function followReply(conv, gen, losses = 0) {
@@ -5115,7 +5118,7 @@
     // The app at /app/ is the one to use. This page stays open for what the app sends here (?from=app), for shared
     // chats, password links and Buffer, whose addresses only this page reads, and without accounts or a built app.
     async function leaveForApp() {
-      if (handover.has('from') || location.pathname === '/connect/buffer') return false;
+      if (handover.has('from') || bufferReturn) return false; // the address of Buffer is replaced as soon as it is read
       if (!await fetch('/app/', { method: 'HEAD' }).then((r) => r.ok, () => false)) return false;
       location.replace(pathConv() ? '/app/c/' + pathConv() : '/app/');
       return true;
@@ -5138,7 +5141,7 @@
     // fills the message box. The prompt is never sent by itself, because any site can link here.
     const handover = new URLSearchParams(location.search);
     if (handover.has('from')) { history.replaceState(null, '', location.pathname + location.hash); show($('newAppLink'), true); }
-    if (location.pathname === '/connect/buffer') show($('newAppLink'), true);
+    if (bufferReturn) show($('newAppLink'), true);
     function takeOver() {
       const view = handover.get('view'); const text = handover.get('prompt');
       if (view === 'settings') openSettings('general');

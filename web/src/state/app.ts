@@ -26,13 +26,14 @@ interface AppState {
   path: string; updateReady: boolean;
   toast: string; ask: Ask | null; picture: Picture | null; shareId: string;
   agentPreset: AgentPreset | null;
+  jobs: number; // pictures and videos being made, in any chat; a reload would end them
 }
 
 export const app = createStore<AppState>({
   phase: 'starting', user: null, name: '', prefs: { ...DEFAULT_PREFS, ...readStored<Partial<Prefs>>('eai.prefs', {}) },
   models: null, skills: [], convs: null, unread: 0,
   path: location.pathname, updateReady: false, toast: '', ask: null, picture: null, shareId: '',
-  agentPreset: null,
+  agentPreset: null, jobs: 0,
 });
 
 // ---- Messages to the person ----
@@ -171,9 +172,13 @@ export async function changeConv(conv: Conversation, body: { title?: string; pin
   try { await api(`/api/conversations/${conv.id}`, 'PATCH', body); await refreshConvs(); }
   catch (err) { toast('Could not change the chat: ' + messageOf(err)); }
 }
+const deleted = new Set<(id: string) => void>();
+/** Lets another store stop what it does for a chat that is gone. */
+export const afterDelete = (fn: (id: string) => void) => { deleted.add(fn); };
 export function deleteConv(conv: Conversation): void {
   ask({ title: 'Delete chat?', text: `“${conv.title || 'New chat'}” and its messages are removed for good.`, ok: 'Delete', danger: true, run: async () => {
     await api(`/api/conversations/${conv.id}`, 'DELETE');
+    for (const fn of deleted) fn(conv.id);
     if (routeOf(app.get().path).chat === conv.id) navigate('/app/', true);
     if (lastPath.get('chats') === '/app/c/' + conv.id) lastPath.delete('chats');
     await refreshConvs();

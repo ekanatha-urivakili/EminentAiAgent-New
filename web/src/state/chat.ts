@@ -6,7 +6,7 @@ import {
   type Job, type Line, type Pic, type Plan,
 } from '../lib/media';
 import { picturesIn, preparePicture, readAsDataURL, readPicture } from '../lib/util';
-import { app, ask, beforeLeaving, currentModel, modelCan, navigate, patchConv, refreshConvs, refreshModels, toast } from './app';
+import { afterDelete, app, ask, beforeLeaving, currentModel, modelCan, navigate, patchConv, refreshConvs, refreshModels, toast } from './app';
 import { createStore } from './store';
 
 export interface Attachment { key: string; kind: 'image' | 'file'; name: string; src: string; ref: string; ready: boolean }
@@ -267,6 +267,7 @@ export function deleteMessage(m: Message): void {
 const MAKING = 'making'; // in place of the id of a reply
 // Jobs by chat. They go on while another chat is open, and stop when this page closes.
 const making = new Map<string, { stop: AbortController; show(): void }>();
+afterDelete((id) => making.get(id)?.stop.abort()); // or it would keep the model busy, and nobody could stop it
 
 /** Why a job cannot start, or nothing. */
 function objection(job: Job): string {
@@ -297,7 +298,13 @@ async function pictureFrom(link: string): Promise<Pic> {
 /** Makes pictures or a video and adds them to the chat. again: the request is in the chat already. False when nothing was added. */
 async function make(asked: Job, again = false): Promise<boolean> {
   if (chat.get().busy) return false;
-  if (objection(asked)) await refreshModels(); // it may have been set up since the page opened
+  const here = visit;
+  if (objection(asked)) { // it may have been set up since the page opened
+    chat.set({ busy: true }); // or a second tap would start the job twice
+    await refreshModels();
+    if (here !== visit) return app.get().phase !== 'ready'; // another chat is open, which did not ask for this; the text is kept, unless the person signed out
+    chat.set({ busy: false });
+  }
   const problem = objection(asked);
   if (problem) { toast(problem); return false; }
   let job = asked;
@@ -330,10 +337,11 @@ async function make(asked: Job, again = false): Promise<boolean> {
     return false;
   }
   const saved = conv;
+  if (created) app.set((s) => ({ convs: [saved, ...(s.convs ?? []).filter((c) => c.id !== saved.id)] })); // also when another chat is open, or nobody could find the job
+  else patchConv(saved.id, { title: saved.title });
   if (mine === visit) {
     chat.set({ id: saved.id, conv: saved });
-    if (created) { app.set((s) => ({ convs: [saved, ...(s.convs ?? [])] })); navigate('/app/c/' + saved.id, true); }
-    else patchConv(saved.id, { title: saved.title });
+    if (created) navigate('/app/c/' + saved.id, true);
   }
 
   const stop = new AbortController();
@@ -341,6 +349,7 @@ async function make(asked: Job, again = false): Promise<boolean> {
   const show = () => { mine = visit; live.set(state); }; // also when its chat is opened again
   const change = (patch: Partial<Live>) => { Object.assign(state, patch); if (mine === visit) live.set({ ...state }); };
   making.set(saved.id, { stop, show });
+  app.set({ jobs: making.size });
   if (mine === visit) { chat.set({ replyId: MAKING }); show(); }
   const made: Pic[] = [];
   let look = '';
@@ -371,6 +380,7 @@ async function make(asked: Job, again = false): Promise<boolean> {
   const answer = clip ? `![${altOf(job.prompt)}](${clip}?type=video)` : plan ? remixText(plan, made, failed) : resultText(job, made, look, failed);
   try { if (answer) { await say(saved, 'assistant', answer); failed = ''; } } catch (err) { failed = messageOf(err); }
   making.delete(saved.id);
+  app.set({ jobs: making.size });
   if (mine === visit) { live.set(QUIET); chat.set({ busy: false, replyId: '', error: failed }); }
   void refreshConvs();
   return true;

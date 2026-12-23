@@ -98,3 +98,47 @@ func TestBuildChat_ShortensALongReplyInsteadOfDroppingIt(t *testing.T) {
 		t.Errorf("shortened to %d bytes: %.80q", len(got), got)
 	}
 }
+
+// A long pasted text loses its middle, so the middle is searched even when no whole message was left out.
+func TestBuildChat_LooksUpTheMiddleOfAShortenedMessage(t *testing.T) {
+	pasted := strings.Repeat("Nothing happens in this line.\n", 400) + "The lighthouse keeper is called Marisol.\n" + strings.Repeat("Nothing happens in this line either.\n", 400)
+	msgs, _, fit := BuildChat("", []ChatTurn{{Role: "user", Content: pasted}, {Role: "assistant", Content: "Noted."}, {Role: "user", Content: "Who is the lighthouse keeper?"}}, 4096)
+	if got := msgs[len(msgs)-1].Content; !strings.Contains(got, "Marisol") || fit.RecalledMessages != 1 || fit.Complete() {
+		t.Errorf("reported %+v, and the question went as %.200q", fit, got)
+	}
+}
+
+// Room for recall comes from what was sent of a shortened message, not from its full length. Otherwise the messages
+// after it are pushed out without being searched, while the note says that they are there.
+func TestBuildChat_RecallDoesNotPushOutMessagesItDidNotSearch(t *testing.T) {
+	for short := range 14 {
+		turns := []ChatTurn{{Role: "user", Content: "The staging server is called blue-heron."}}
+		for range 30 {
+			turns = append(turns, ChatTurn{Role: "assistant", Content: "Noted."}, ChatTurn{Role: "user", Content: "What did we say about the staging server? " + strings.Repeat("staging ", 40)})
+		}
+		turns = append(turns, ChatTurn{Role: "assistant", Content: strings.Repeat("A very long reply about a server. ", 1000)})
+		for i := range short {
+			turns = append(turns, ChatTurn{Role: "user", Content: fmt.Sprintf("topic %d ", i) + strings.Repeat("words ", 80)}, ChatTurn{Role: "assistant", Content: "Fine."})
+		}
+		turns = append(turns, ChatTurn{Role: "user", Content: "What did I say earlier about the staging server?"})
+		msgs, _, fit := BuildChat("", turns, 4096)
+		var searched int
+		_, note, ok := strings.Cut(msgs[len(msgs)-1].Content, "the messages after #")
+		if _, err := fmt.Sscanf(note, "%d", &searched); !ok || err != nil {
+			t.Fatalf("%d short messages: nothing was recalled", short)
+		}
+		if fit.DroppedMessages > searched {
+			t.Errorf("%d short messages: %d were left out, but only %d were searched", short, fit.DroppedMessages, searched)
+		}
+	}
+}
+
+// Ollama reuses its cache only up to the first changed byte, so the cut must not move with every new message.
+func TestBuildChat_ShortensTheSameWayInTheNextTurn(t *testing.T) {
+	turns := []ChatTurn{{Role: "user", Content: "write a lot"}, {Role: "assistant", Content: strings.Repeat("A long reply. ", 3000)}, {Role: "user", Content: "thanks"}}
+	first, _, _ := BuildChat("", turns, 4096)
+	next, _, fit := BuildChat("", append(turns, ChatTurn{Role: "assistant", Content: "You are welcome."}, ChatTurn{Role: "user", Content: "good night"}), 4096)
+	if fit.ShortenedMessages != 1 || first[1].Content != next[1].Content {
+		t.Errorf("the shortened message changed from %d to %d bytes", len(first[1].Content), len(next[1].Content))
+	}
+}

@@ -61,4 +61,6 @@ it('describes what did not fit', () => {
     .toBe('a.pdf was excerpted to fit context (pages 1–3, 7). b.txt did not fit. 2 oldest message(s) did not fit.');
   expect(describeFit({ dropped_messages: 9, recalled_messages: 3, shortened_messages: 1 }))
     .toBe('9 oldest message(s) did not fit; parts of 3 earlier message(s) were looked up for this answer. A long earlier message was shortened.');
+  expect(describeFit({ recalled_messages: 1, shortened_messages: 1 }))
+    .toBe('A long earlier message was shortened, and the parts that match were looked up for this answer.');
 });

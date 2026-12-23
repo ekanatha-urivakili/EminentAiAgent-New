@@ -153,6 +153,97 @@ for (const [name, open] of [
   });
 }
 
+// Buffer sends the browser back to an address that only the classic page reads.
+test('the return from Buffer stays in the classic page', async ({ page }) => {
+  await signUp(page);
+  const finished = page.waitForRequest((r) => r.url().endsWith('/api/buffer/complete'));
+  await page.goto('/connect/buffer?code=a-code&state=a-state');
+  expect((await finished).postDataJSON()).toEqual({ code: 'a-code', state: 'a-state' });
+  await expect(page.getByText(/^Buffer was not connected/)).toBeVisible(); // nobody asked Buffer for this code
+  await expect(page.getByRole('link', { name: 'Back to the app' }).first()).toBeAttached();
+  expect(new URL(page.url()).pathname).toBe('/');
+});
+
+// The person opens another chat before the job has started. The new chat has to be in the list, or nobody could find it.
+test('a picture that starts while another chat opens is in the list', async ({ page }) => {
+  await signUp(page);
+  await ask(page, 'hello there');
+  await expect(reply(page)).toContainText('Reply from');
+  await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();
+  let go = () => {};
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  await page.route(/\/api\/branches\/[^/]+\/messages$/, async (route) => { if (route.request().method() === 'POST') await held; await route.continue(); });
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && /\/api\/branches\/[^/]+\/messages$/.test(r.url()));
+  await ask(page, '/generate-image a slow lighthouse');
+  await asked;
+  if (narrow(page)) await page.getByRole('button', { name: 'Back to chats' }).click();
+  await page.getByRole('link', { name: /hello there/ }).filter({ visible: true }).click();
+  await expect(reply(page)).toContainText('Reply from');
+  if (narrow(page)) await page.getByRole('button', { name: 'Back to chats' }).click();
+  go();
+  // Sooner than the picture is ready, because the list is read again then.
+  await expect(page.getByRole('link', { name: /a slow lighthouse/ }).filter({ visible: true })).toBeVisible({ timeout: 2000 });
+});
+
+test.describe('before the picture engine is known', () => {
+  test.use({ serviceWorkers: 'block' }); // or WebKit does not let the test hold the requests of the page
+  // The page opened before the picture engine was set up, so it asks for the models again before a job starts.
+  for (const [name, meanwhile, jobs] of [
+    ['starts once when it is sent twice', async (page: Page) => {
+      await box(page).fill('/generate-image a harbour');
+      await box(page).press('Enter');
+      await expect(box(page)).toHaveValue(/^\/generate-image a harbour/); // not taken, and not lost; on a phone, Enter starts a new line
+    }, 1],
+    ['is not made in a chat that was opened meanwhile', async (page: Page) => {
+      if (narrow(page)) await page.getByRole('button', { name: 'Back to chats' }).click();
+      await page.getByRole('link', { name: /second chat/ }).filter({ visible: true }).click();
+      await expect(page.getByRole('article').filter({ hasText: 'second chat' }).first()).toBeVisible();
+    }, 0],
+  ] as const) {
+    test(`a picture that waits for the engine ${name}`, async ({ page }) => {
+      await signUp(page);
+      await ask(page, 'second chat');
+      await expect(reply(page)).toContainText('Reply from');
+      let held: Promise<void> | null = null;
+      await page.route('**/api/models', async (route) => {
+        if (held) { await held; return route.continue(); }
+        const answer = await route.fetch();
+        return route.fulfill({ response: answer, json: { ...await answer.json(), images: false, image_models: [] } });
+      });
+      await page.goto('/app/new');
+      await ask(page, 'first chat');
+      await expect(reply(page)).toContainText('Reply from');
+      let go = () => {};
+      held = new Promise<void>((resolve) => { go = resolve; });
+      let started = 0;
+      page.on('request', (r) => { if (r.url().endsWith('/api/images/generations')) started++; });
+      const again = page.waitForRequest('**/api/models');
+      await ask(page, '/generate-image a harbour');
+      await again;
+      await meanwhile(page);
+      const listed = page.waitForResponse('**/api/models');
+      go();
+      await listed;
+      if (jobs) await expect(page.getByRole('img', { name: /harbour/ }).first()).toBeVisible();
+      await page.waitForTimeout(1000); // nothing more may happen
+      expect(started).toBe(jobs);
+      await expect(page.getByRole('article').filter({ hasText: 'a harbour' })).toHaveCount(jobs);
+    });
+  }
+});
+
+test('deleting a chat stops the picture that is made for it', async ({ page }) => {
+  await signUp(page);
+  await ask(page, '/generate-image a slow windmill');
+  await expect(page.getByRole('progressbar', { name: 'Making pictures' })).toBeVisible();
+  const stopped = page.waitForEvent('requestfailed', { predicate: (r) => r.url().endsWith('/api/images/generations'), timeout: 2000 });
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await stopped;
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+});
+
 test('sends a picture and a document', async ({ page }) => {
   await signUp(page);
   if (narrow(page)) await page.getByRole('button', { name: 'New chat' }).filter({ visible: true }).first().click();

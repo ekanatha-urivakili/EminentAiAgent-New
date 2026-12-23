@@ -51,7 +51,8 @@ function Shell() {
 function UpdateBanner() {
   const ready = useStore(app, (s) => s.updateReady);
   const busy = useStore(chat, (s) => s.busy);
-  if (!ready || busy) return null;
+  const jobs = useStore(app, (s) => s.jobs);
+  if (!ready || busy || jobs) return null;
   return <div className="banner" role="status"><span>A new version is ready.</span><button className="btn sm" type="button" onClick={applyUpdate}>Reload</button></div>;
 }
 

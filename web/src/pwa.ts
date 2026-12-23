@@ -10,7 +10,10 @@ export function registerWorker(): void {
   container.addEventListener('controllerchange', () => {
     if (!hadWorker || reloading) return; // the first worker takes over a page that is already current
     reloading = true;
-    location.reload();
+    // Another tab can start this. The pictures that this one is making would be lost, so they are finished first.
+    const reload = () => { if (!app.get().jobs) location.reload(); };
+    app.subscribe(reload);
+    reload();
   });
   container.register('/app/sw.js', { scope: '/app/', updateViaCache: 'none' }).then((reg) => {
     const offer = (worker: ServiceWorker | null) => {
