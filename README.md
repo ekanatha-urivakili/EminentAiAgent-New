@@ -19,6 +19,7 @@
 
 <p>
   <a href="#-live-preview">Live Preview</a> •
+  <a href="#-creation--architecture-examples">Examples</a> •
   <a href="#-features">Features</a> •
   <a href="#-high-level-design-hld">High-Level Design</a> •
   <a href="#-quick-start">Quick Start</a> •
@@ -34,9 +35,60 @@
 
 ## 🎬 Live Preview
 
+### Desktop Web App (`/app/`)
+
 <div align="center">
-  <img src="docs/assets/demo.gif" alt="EminentAI Local UI Walkthrough — Login, Chat Workspace, Agents, Plugins, Dot Notifications, and Settings" width="95%" />
-  <p><sub>Walkthrough of the embedded Web UI: Sign-In → Chat Workspace → Multi-Role Agents → Plugins &amp; Connectors → Dot Notifications → Settings</sub></p>
+  <img src="docs/assets/demo.gif" alt="EminentAI Local Desktop Web UI — Chats, Slash Commands, Create Hub, Multi-Provider Agents, Space, More, and Guide & FAQs" width="95%" />
+  <p><sub>Desktop Web App: Streaming Chat &amp; Slash Commands → Create Hub → Multi-Provider Agents → Space (Project Folders &amp; Documents) → More &amp; Appearance → Guide &amp; FAQs</sub></p>
+</div>
+
+### Mobile &amp; iPhone PWA (`/app/`)
+
+<div align="center">
+  <img src="docs/assets/demo-pwa.gif" alt="EminentAI Local Mobile PWA — Floating iOS TabBar, Chats, Create, Agents, Space, More, and Guide & FAQs" width="320" />
+  <p><sub>Installable PWA for iPhone Home Screen &amp; macOS Dock: Floating Bottom TabBar → Chats → Create → Agents → Space → More → Guide &amp; FAQs</sub></p>
+</div>
+
+---
+
+## 🎨 Creation &amp; Architecture Examples
+
+Every creation workflow is available directly from the **Create** tab or by typing `/` in any chat, with live engine progress bars, inline viewers, and local-first execution.
+
+### 🏗️ Architectural Designs with draw.io (`/architecture` &amp; `/diagram`)
+
+Generate layered system architectures, sequence diagrams, ER models, state machines, and timelines rendered locally by the sandboxed [draw.io](https://github.com/jgraph/drawio) viewer (`/diagrams/`). Inspect the raw source with **Show text**, download an editable `.drawio` file with **draw.io**, click to zoom, or refine the design in plain English.
+
+<div align="center">
+  <img src="docs/assets/example-architecture-drawio.gif" alt="Architectural design created with /architecture and rendered live in the sandboxed draw.io viewer" width="92%" />
+  <p><sub><code>/architecture a real-time food delivery platform with orders, payments, and courier tracking</code> → Live draw.io Render → Show Text Toggle → Full-Screen Lightbox &amp; <code>.drawio</code> Export</sub></p>
+</div>
+
+### 🖼️ Image Generation &amp; Photo Editing (`/generate-image`, `/style-images`, `/remix-images`)
+
+Generate 1–6 images per turn using **FLUX.2 Klein 4B** or **Z-Image Turbo** (switchable under **More → Picture model**), edit attached photos with plain-language requests, match the style of 1–4 reference images (`/style-images`), or remix a themed set with post copy and captions (`/remix-images`).
+
+<div align="center">
+  <img src="docs/assets/example-image.gif" alt="Image generation with /generate-image showing live progress bar, inline image render, and lightbox zoom" width="92%" />
+  <p><sub><strong>Create → Picture</strong> (<code>/generate-image a calm alpine lake at dawn, weathered wooden dock, golden mist, watercolor style</code>) → Real-Time Progress Bar → Inline Render → Lightbox Zoom</sub></p>
+</div>
+
+### 🎞️ Looping GIFs (`/generate-gifs`)
+
+Create 1–3 seamless ~2-second looping GIFs locally (with optional reference images to match a visual style), automatically cross-faded for smooth looping and rendered inline in chat.
+
+<div align="center">
+  <img src="docs/assets/example-gif.gif" alt="Looping GIF generation with /generate-gifs showing live progress bar and animated GIF playback in chat" width="92%" />
+  <p><sub><strong>Create → GIF</strong> (<code>/generate-gifs a paper boat rocking on gentle sunset waves</code>) → Real-Time Progress Bar → Seamless Looping GIF in Chat</sub></p>
+</div>
+
+### 🎬 Short Portrait Videos (`/generate-video`)
+
+Generate 5-second portrait video clips (480×832 WebM) locally with **Wan 2.1 1.3B**, complete with real-time progress reporting and inline `<video>` playback.
+
+<div align="center">
+  <img src="docs/assets/example-video.gif" alt="Portrait video generation with /generate-video showing live progress bar and inline video playback" width="92%" />
+  <p><sub><strong>Create → Video</strong> (<code>/generate-video lantern-lit Kyoto alley in soft rain at night, cinematic</code>) → Real-Time Progress Bar → Inline Portrait Video Player</sub></p>
 </div>
 
 ---
@@ -45,19 +97,18 @@
 
 | Category | Capabilities |
 | --- | --- |
-| 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, conversation branching/forking, reply regeneration, alternative switching, feedback, full-text search, and public read-only share links. |
-| 🏗️ **Architecture & Diagrams** | `/architecture` designs a system and shows it as a [draw.io](https://github.com/jgraph/drawio) diagram in the chat; `/diagram` draws flows, sequences, data models, states and more. Mermaid in any reply is drawn too. Save a diagram as `.drawio` and edit it in draw.io. Everything is drawn on your own machine. |
-| 🧾 **29 Text Slash Commands** | Code review, SQL, commit messages, ADRs, threat models, emails, meeting notes, quizzes and more. Type `/` to see them. |
-| 🧠 **Recall in Long Chats** | Earlier messages that no longer fit the model's context are searched, and the parts that match your question are handed to the model again. The page says what was looked up and what was left out. |
-| 📱 **The App** | A React app at `/app/`, installable on the iPhone Home Screen or in the Dock. Sign-in, streaming chat, pictures and videos, **Agents** (Ollama, OpenAI & Claude), **Space** with your project folders and documents, and a **Guide & FAQs** (`/app/guide`). The main address leads there. [Use it on your iPhone](docs/phone.md) · [User Guide & FAQs](docs/guide.md). |
-| 🎨 **Classic Page** | One HTML file (`internal/httpapi/ui.html`) for what the app does not have yet: Plugins and Buffer, Projects, Dot, Logs, voice, temporary chats and full settings. Open it from **More**. |
-| 🤖 **12 Built-in Local Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) with least-privilege tool allow-lists and human-in-the-loop approvals. |
+| 💬 **Streaming Chat & Trees** | Real-time SSE token streaming, collapsible model thinking blocks, conversation branching/forking, reply regeneration (including switching models), alternative version paging, feedback, message editing/deletion, full-text search, and public read-only share links. |
+| 🏗️ **Architecture & Diagrams** | `/architecture` designs a system and renders it with [draw.io](https://github.com/jgraph/drawio) inside a zero-session, zero-network sandboxed frame; `/diagram` draws flows, sequences, ER models, state machines, mind maps, and timelines. Mermaid in any reply is rendered too. Toggle **Show text**, export `.drawio` files, or zoom inline. |
+| 🎨 **Create Hub (Media & Carousels)** | Dedicated **Create** tab for **Picture** (`/generate-image`), **In the style of** (`/style-images`), **Remix a set** (`/remix-images`), **GIF** (`/generate-gifs`), **Video** (`/generate-video`), and **Carousel Studio** (1080×1350 Instagram slides with themes, Google Trends news, and configured X trends). Live progress bars and stop-keeping-completed support. |
+| 🧾 **29 Text Slash Commands** | Code review, security review, debugging, tests, SQL, regex, commit messages, PR descriptions, ADRs, API design, threat models, emails, meeting notes, quizzes, and more. Type `/` in any chat to browse and insert them. |
+| 🧠 **Recall in Long Chats** | Earlier messages that no longer fit the model's context are searched automatically (or via `/recall`), and matching parts are handed back to the model. The UI shows what was recalled and what was left out. |
+| 📱 **Web &amp; Installable PWA App** | Modern React + Vite + TypeScript app at `/app/`, installable on iPhone Home Screen or macOS Dock with a floating iOS-style bottom TabBar, offline/unreachable auto-reconnect, and automatic update banner. Includes **Chats**, **Create**, **Agents**, **Space**, **More** (System/Light/Dark appearance, Enter sends, Show thinking, Picture model selector), and **Guide &amp; FAQs** (`/app/guide`) with a vertical second sidebar, accordions, search, and one-click chat handoff. [Use on iPhone](docs/phone.md) · [User Guide &amp; FAQs](docs/guide.md). |
+| 🤖 **12 Built-in Multi-Provider Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) supporting **Ollama**, **OpenAI**, **Claude (Anthropic)**, **Gemini**, **OpenRouter**, and OpenAI-compatible APIs, with least-privilege tool allow-lists and human-in-the-loop approvals. |
+| 📁 **Space (Project Folders &amp; Docs)** | Admin-controlled **Project folders** (`Read only` or `Read and change`) scoped for agents, plus a searchable **Documents** library (PDF, Word `.docx`, text/code) with drag-and-drop upload and one-click **Use in chat**. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
-| 🖼️ **Pictures & GIFs** | Local image sets, photo edits, looping GIFs and short videos. `/style-images` draws new pictures in the look of your examples. |
-| 📣 **Post with Buffer** | Connect Buffer's MCP server with OAuth and send pictures to your social channels, as a draft or to the queue. Only you can post, never a model. |
-| 🔌 **Plugins, Projects & Dot** | Database-backed Projects, Plugins/Connectors with per-tool policies (`Read-only` / `Ask`), Dot notifications, file storage, usage summaries, and user authentication. |
-| 🛡️ **Security by Default** | Host & Origin allow-lists (DNS rebinding & CSRF defense), prompt-injection untrusted-content wrapping (`guardrails`), strict JSON decoding for model outputs, per-user row isolation, `cap_drop: [ALL]`, and automatic log redaction. |
-| ⚡ **Tuned for 16 GB macOS** | Strict container memory limits, single-model GPU lease admission control (`internal/admission`), and prompt prefix-cache preservation to avoid costly Ollama model reloads. |
+| 🎨 **Classic Page &amp; Integrations** | Embedded single-file classic UI (`internal/httpapi/ui.html`) accessible from **More** for **Dot** notifications, **Plugins** &amp; **Buffer** OAuth social posting, **Projects &amp; archive**, **Logs**, voice input, temporary chats, and full security/MFA settings (TOTP + Touch ID/Face ID passkeys). |
+| 🛡️ **Security by Default** | Host &amp; Origin allow-lists (DNS rebinding &amp; CSRF defense), prompt-injection untrusted-content wrapping (`guardrails`), strict JSON decoding for model outputs, per-user row isolation, `cap_drop: [ALL]`, and automatic log redaction. |
+| ⚡ **Tuned for 16 GB macOS &amp; Cloud** | Strict container memory limits, single-model GPU lease admission control (`internal/admission`), prompt prefix-cache preservation, and optional cloud-only deployment on Railway (`OLLAMA_BASE_URL=off`). |
 
 ---
 
@@ -332,6 +383,8 @@ go run ./cmd/agent -agent code-reviewer -workspace . "review internal/policy for
 | `GATEWAY_PORT` | `5210` | Loopback host port for the Web UI & API |
 | `WORKSPACE_ROOT` | Repo root | The folder with your projects, mounted into `workspace-runner`. Change it with `host/workspace.sh` |
 | `DEFAULT_MODEL` | `qwen3.5:4b` | Default model for chat and agents: an Ollama model, or `provider/model` |
+| `CAROUSEL_NEWS_REGION` | `GB` | Region code for on-demand Google Trends news inside Carousel Studio |
+| `CAROUSEL_X_WOEID`, `CAROUSEL_X_BEARER_TOKEN` | *(empty)* | Optional X (Twitter) location WOEID and bearer token for Carousel Studio trends |
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama API endpoint reachable from containers; `off` runs without Ollama |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MODEL_API_*` | *(empty)* | Cloud models, see [docs/railway.md](docs/railway.md) |
 | `CLOUD_MODELS`, `CLOUD_CONTEXT_TOKENS`, `CLOUD_CONCURRENCY` | all, `128000`, `8` | Limits for cloud models |
@@ -402,7 +455,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 ├── compose.https.yaml         # Opt-in https address on your own network
 ├── compose.tunnel.yaml        # Opt-in Cloudflare Tunnel
 ├── railway.json               # Railway build and health check settings
-├── docs/assets/               # README hero banner & animated walkthrough GIF
+├── docs/assets/               # README hero banner, Web/PWA demos & creation example GIFs
 ├── cmd/
 │   ├── gateway/               # Main HTTP/SSE server & embedded Web UI
 │   ├── doc-runner/            # Network-less PDF/DOCX extraction service
