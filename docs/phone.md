@@ -68,7 +68,7 @@ To stop, run `bash host/tunnel.sh off` and delete the tunnel in the dashboard.
 - **Links in reset emails** lead to `localhost`, so open them on the Mac.
 - **Chatting needs the Mac.** Without a connection the app opens and says so. Nothing private is stored for offline use.
 - **Agents and project folders work from the phone too.** You choose the folder with your projects on the Mac, with `bash host/workspace.sh`. The rest, and approving each change, works in the app.
-- Projects, Dot, Plugins and Logs still open in the classic page, from **More**.
+- **Voice input works** on the `https` address. The recording is turned into text on the Mac.
 - Keep the app open while it makes a picture, GIF or video. iOS stops an app in the background, and the work stops with it.
 
 ## When it does not work

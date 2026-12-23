@@ -154,43 +154,197 @@
   },
   "conversation": {
     "conversation": {
-      "active_branch_id": "01a2a455-1c2b-710e-9d0e-77cd01d922ba",
+      "active_branch_id": "01a2a511-53b9-7890-98bb-a850c5fce5b0",
       "archived": false,
-      "created_at": "2026-12-23T19:16:10.923098Z",
+      "created_at": "2026-12-23T22:41:45.913607Z",
       "generating": false,
-      "id": "01a2a455-1c2b-710d-8312-055c5b089a69",
+      "id": "01a2a511-53b9-788f-8414-02ccdaa3ca18",
       "pinned_at": null,
       "title": "hello sample",
-      "updated_at": "2026-12-23T19:16:10.955627Z",
-      "user_id": "01a2a455-1c26-7d33-8179-da29e4614c1a"
+      "updated_at": "2026-12-23T22:41:45.936558Z",
+      "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
     }
   },
   "conversations": {
     "conversations": [
       {
-        "active_branch_id": "01a2a455-1c2b-710e-9d0e-77cd01d922ba",
+        "active_branch_id": "01a2a511-53b9-7890-98bb-a850c5fce5b0",
         "archived": false,
-        "created_at": "2026-12-23T19:16:10.923098Z",
+        "created_at": "2026-12-23T22:41:45.913607Z",
         "generating": false,
-        "id": "01a2a455-1c2b-710d-8312-055c5b089a69",
+        "id": "01a2a511-53b9-788f-8414-02ccdaa3ca18",
         "pinned_at": null,
         "title": "hello sample",
-        "updated_at": "2026-12-23T19:16:10.955627Z",
-        "user_id": "01a2a455-1c26-7d33-8179-da29e4614c1a"
+        "updated_at": "2026-12-23T22:41:45.936558Z",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
       }
     ]
   },
   "file": {
     "bytes": 5,
-    "id": "01a2a455-1c2d-72e3-a228-6e35489f0849",
+    "id": "01a2a511-53bb-7456-9bee-fd5c4dbc9529",
     "name": "notes.txt",
     "truncated": false
   },
+  "health": {
+    "default_model": "qwen3.5:4b",
+    "model_service": "Ollama",
+    "ollama": "ok",
+    "postgres": "ok",
+    "queue_depth": 0,
+    "redis": "degraded",
+    "status": "ready"
+  },
+  "inbox": {
+    "address": "alice@x.io",
+    "available": false,
+    "mails": []
+  },
+  "jobRun": {
+    "results": [
+      {
+        "id": "01a2a511-53e0-7076-b198-fabfd94e7bb8",
+        "is_new": true,
+        "posting": {
+          "company": "Acme 1",
+          "description": "Kubernetes, Golang and PostgreSQL.",
+          "external_id": "1",
+          "location": "Leeds",
+          "posted": "2026-12-23T22:41:45.950952125Z",
+          "salary_max": 80000,
+          "salary_min": 70000,
+          "source": "reed",
+          "title": "Go engineer",
+          "url": "https://www.reed.co.uk/jobs/1"
+        },
+        "reasons": [
+          "Skills: Golang, Kubernetes",
+          "The title fits",
+          "The pay is shown"
+        ],
+        "recommended": true,
+        "risks": [
+          "The work mode is not stated"
+        ],
+        "score": 100,
+        "state": "new"
+      }
+    ],
+    "run": {
+      "day": null,
+      "finished_at": "2026-12-23T22:41:45.952943Z",
+      "fresh": 1,
+      "id": "01a2a511-53df-7a6b-841e-a53382e9cba5",
+      "mail": "none",
+      "matched": 1,
+      "recommended": 1,
+      "rejected": {
+        "another job title": 1
+      },
+      "sources": [
+        {
+          "found": 2,
+          "source": "reed",
+          "status": "ok"
+        }
+      ],
+      "started_at": "2026-12-23T22:41:45.951793Z",
+      "status": "done"
+    }
+  },
+  "jobs": {
+    "can_keep_key": true,
+    "can_mail": true,
+    "cv": {
+      "id": "01a2a511-53de-7244-aa6b-76ad9bef20fc",
+      "name": "cv.txt"
+    },
+    "has_key": true,
+    "mail_digest": true,
+    "next_run": "2026-12-24T10:00:00Z",
+    "runs": [
+      {
+        "day": null,
+        "finished_at": "2026-12-23T22:41:45.952943Z",
+        "fresh": 1,
+        "id": "01a2a511-53df-7a6b-841e-a53382e9cba5",
+        "mail": "none",
+        "matched": 1,
+        "recommended": 1,
+        "rejected": {
+          "another job title": 1
+        },
+        "sources": [
+          {
+            "found": 2,
+            "source": "reed",
+            "status": "ok"
+          }
+        ],
+        "started_at": "2026-12-23T22:41:45.951793Z",
+        "status": "done"
+      }
+    ],
+    "schedule": {
+      "enabled": true,
+      "time": "10:00",
+      "time_zone": "Europe/London"
+    },
+    "search": {
+      "employment_types": [],
+      "excluded": [
+        "gambling"
+      ],
+      "location": "Leeds",
+      "min_contract_months": 0,
+      "min_day_rate": 0,
+      "min_salary": 0,
+      "posted_within_days": 7,
+      "radius_miles": 20,
+      "skills": [
+        "Golang",
+        "Kubernetes"
+      ],
+      "titles": [
+        "Go engineer"
+      ],
+      "work_modes": []
+    }
+  },
+  "logs": {
+    "activity": [
+      {
+        "action": "jobs.key_save",
+        "actor": "user",
+        "time": "2026-12-23T22:41:45.949777Z"
+      },
+      {
+        "action": "auth.register",
+        "actor": "user",
+        "time": "2026-12-23T22:41:45.912011Z"
+      }
+    ],
+    "admin": true,
+    "app": []
+  },
   "me": {
-    "created_at": "2026-12-23T19:16:10.916573Z",
+    "created_at": "2026-12-23T22:41:45.909932Z",
     "email": "alice@x.io",
-    "id": "01a2a455-1c26-7d33-8179-da29e4614c1a",
+    "id": "01a2a511-53b6-7c43-aeed-a382c723c78c",
     "is_admin": true
+  },
+  "mfa": {
+    "passkeys": [
+      {
+        "created_at": "2026-12-23T22:41:45.95638Z",
+        "id": "5481e1bc-52b5-41d3-81ab-5f4ddc00c2e8",
+        "last_used_at": "2026-12-23T22:41:45.95638Z",
+        "name": "Mac"
+      }
+    ],
+    "recovery_left": 0,
+    "totp": false,
+    "totp_available": true
   },
   "models": {
     "default": "qwen3.5:4b",
@@ -226,24 +380,338 @@
     "voice": false
   },
   "notifications": {
-    "notifications": [],
-    "unread": 0
+    "notifications": [
+      {
+        "body": "before May",
+        "created_at": "2026-12-23T22:41:45.917967Z",
+        "id": "01a2a511-53bd-7c09-aac1-9370a3257fd0",
+        "kind": "info",
+        "read_at": null,
+        "title": "Book the train",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      }
+    ],
+    "unread": 1
+  },
+  "plugins": {
+    "plugins": [
+      {
+        "config": {
+          "builtin": true,
+          "description": "SSRF-pinned web fetch (marks agent run tainted).",
+          "roles": [
+            "developer",
+            "product_manager"
+          ],
+          "slug": "fetch"
+        },
+        "connected": false,
+        "enabled": true,
+        "id": "01a2a511-53ee-7a4b-80af-333f6b096bbb",
+        "name": "Fetch / HTTP",
+        "policy_profile": "read_only",
+        "transport": "builtin",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Scoped read/write inside WORKSPACE_ROOT via sandboxed workspace-runner.",
+          "roles": [
+            "developer"
+          ],
+          "slug": "filesystem"
+        },
+        "connected": false,
+        "enabled": true,
+        "id": "01a2a511-53ee-7404-94c0-187ab7bc7407",
+        "name": "Filesystem",
+        "policy_profile": "ask",
+        "transport": "builtin",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Opt-in web search connector.",
+          "roles": [
+            "developer",
+            "product_manager"
+          ],
+          "slug": "brave-search"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ee-7e4c-ac90-1e6ded41392c",
+        "name": "Brave Search",
+        "policy_profile": "read_only",
+        "transport": "stdio",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Post pictures and GIFs to your social channels. Nothing is sent until you confirm it.",
+          "roles": [
+            "product_manager"
+          ],
+          "slug": "buffer"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ed-7e4c-806a-f342a9d838cf",
+        "name": "Buffer",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Design inspection and component metadata.",
+          "roles": [
+            "developer",
+            "product_manager"
+          ],
+          "slug": "figma"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-7df6-9c64-943052beb6a3",
+        "name": "Figma",
+        "policy_profile": "read_only",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Inspect diffs, branches, and commit history.",
+          "roles": [
+            "developer"
+          ],
+          "slug": "git"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ee-75cc-a5bb-9204a26fddb6",
+        "name": "Git",
+        "policy_profile": "read_only",
+        "transport": "stdio",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Issues, pull requests, and repository search via Official MCP SDK.",
+          "roles": [
+            "developer",
+            "engineering_manager"
+          ],
+          "slug": "github"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ee-7839-b682-550add88c6e8",
+        "name": "GitHub",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Read-only document search and retrieval.",
+          "roles": [
+            "product_manager"
+          ],
+          "slug": "google-drive"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-7754-bc68-742e44d67eec",
+        "name": "Google Drive",
+        "policy_profile": "read_only",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Sprint tracking and ticket workflows.",
+          "roles": [
+            "engineering_manager",
+            "product_manager"
+          ],
+          "slug": "jira"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-7c55-8934-9156344c440a",
+        "name": "Jira",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Issue tracking and roadmap triage.",
+          "roles": [
+            "developer",
+            "engineering_manager",
+            "product_manager"
+          ],
+          "slug": "linear"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-73ce-8035-5af349cfc61b",
+        "name": "Linear",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Local structured knowledge graph.",
+          "roles": [
+            "developer"
+          ],
+          "slug": "memory"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-78db-94fc-93a929331a8b",
+        "name": "Memory",
+        "policy_profile": "ask",
+        "transport": "stdio",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Specs, meeting notes, and documentation lookup.",
+          "roles": [
+            "engineering_manager",
+            "product_manager"
+          ],
+          "slug": "notion"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-75b3-8466-c9936b7b6275",
+        "name": "Notion",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Read-only queries against a user-authorized external database.",
+          "roles": [
+            "developer"
+          ],
+          "slug": "postgresql"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ee-7c7f-9fe5-3f35df638bd0",
+        "name": "PostgreSQL",
+        "policy_profile": "read_only",
+        "transport": "stdio",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Structured step-by-step reasoning scratchpad.",
+          "roles": [
+            "developer",
+            "engineering_manager"
+          ],
+          "slug": "sequential-thinking"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-7ab8-8cc6-501fc7d0815e",
+        "name": "Sequential Thinking",
+        "policy_profile": "read_only",
+        "transport": "stdio",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      },
+      {
+        "config": {
+          "builtin": true,
+          "description": "Channel search and user-approved digest posts.",
+          "roles": [
+            "engineering_manager",
+            "product_manager"
+          ],
+          "slug": "slack"
+        },
+        "connected": false,
+        "enabled": false,
+        "id": "01a2a511-53ef-70ae-bd28-d3414a00db31",
+        "name": "Slack",
+        "policy_profile": "ask",
+        "transport": "streamable_http",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      }
+    ]
+  },
+  "projects": {
+    "projects": [
+      {
+        "color": "",
+        "conversation_count": 0,
+        "created_at": "2026-12-23T22:41:45.917089Z",
+        "description": "Japan",
+        "file_count": 0,
+        "id": "01a2a511-53bc-7ec9-8093-52fca5fa0baa",
+        "instructions": "Be brief",
+        "name": "Trip",
+        "updated_at": "2026-12-23T22:41:45.917089Z",
+        "user_id": "01a2a511-53b6-7c43-aeed-a382c723c78c"
+      }
+    ]
   },
   "search": {
     "results": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
-        "created_at": "2026-12-23T19:16:10.927423Z",
-        "id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
+        "conversation_id": "01a2a511-53b9-788f-8414-02ccdaa3ca18",
+        "created_at": "2026-12-23T22:41:45.919123Z",
+        "id": "01a2a511-53c0-7407-b3eb-4fb5478d5c19",
         "role": "user",
         "status": "complete"
       }
     ]
   },
   "share": {
-    "created_at": "0001-01-01T00:00:00Z",
-    "shared": false
+    "created_at": "2026-12-23T22:41:45.955875Z",
+    "shared": true
+  },
+  "shared": {
+    "created_at": "2026-12-23T22:41:45.955593125Z",
+    "messages": [
+      {
+        "content": "hello sample",
+        "created_at": "2026-12-23T22:41:45.919123Z",
+        "files": [
+          "notes.txt"
+        ],
+        "role": "user"
+      },
+      {
+        "content": "reply 2",
+        "created_at": "2026-12-23T22:41:45.936558Z",
+        "role": "assistant"
+      }
+    ],
+    "title": "hello sample"
   },
   "skills": {
     "skills": [
@@ -427,8 +895,8 @@
     "files": [
       {
         "bytes": 5,
-        "created_at": "2026-12-23T19:16:10.926548Z",
-        "id": "01a2a455-1c2e-750c-bb43-a9e24fec2a3f",
+        "created_at": "2026-12-23T22:41:45.91636Z",
+        "id": "01a2a511-53bc-7335-b1b4-55df8f18f5fe",
         "kind": "space",
         "media_type": "text/plain",
         "name": "space.txt"
@@ -436,54 +904,75 @@
     ]
   },
   "started": {
-    "events_url": "/api/generations/01a2a455-1c36-74b3-a925-f5ea67b65618/events",
-    "id": "01a2a455-1c36-74b3-a925-f5ea67b65618",
+    "events_url": "/api/generations/01a2a511-53c3-76a1-8fd9-4a076618cc4f/events",
+    "id": "01a2a511-53c3-76a1-8fd9-4a076618cc4f",
     "revision": 2,
     "route": {
       "intent": "general",
       "route_source": "default"
     },
     "title": "hello sample",
-    "user_message_id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561"
+    "user_message_id": "01a2a511-53c0-7407-b3eb-4fb5478d5c19"
+  },
+  "temporaryFile": {
+    "bytes": 5,
+    "name": "notes.txt",
+    "text": "hello",
+    "truncated": false
   },
   "thread": {
     "messages": [
       {
         "content": "hello sample",
-        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
-        "created_at": "2026-12-23T19:16:10.927423Z",
+        "conversation_id": "01a2a511-53b9-788f-8414-02ccdaa3ca18",
+        "created_at": "2026-12-23T22:41:45.919123Z",
         "files": [
           {
             "bytes": 5,
-            "id": "01a2a455-1c2d-72e3-a228-6e35489f0849",
+            "id": "01a2a511-53bb-7456-9bee-fd5c4dbc9529",
             "name": "notes.txt"
           }
         ],
-        "id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
+        "id": "01a2a511-53c0-7407-b3eb-4fb5478d5c19",
         "role": "user",
         "status": "complete"
       },
       {
         "content": "reply 2",
-        "conversation_id": "01a2a455-1c2b-710d-8312-055c5b089a69",
-        "created_at": "2026-12-23T19:16:10.955627Z",
+        "conversation_id": "01a2a511-53b9-788f-8414-02ccdaa3ca18",
+        "created_at": "2026-12-23T22:41:45.936558Z",
         "feedback": 1,
-        "id": "01a2a455-1c4c-7765-9fc0-502b6bfecbb2",
+        "id": "01a2a511-53d1-74b3-b9e9-3538dbee3409",
         "intent": "general",
         "model": "qwen3.5:4b",
         "output_tokens": 3,
-        "parent_id": "01a2a455-1c30-7ad4-a23c-8ed742d5b561",
+        "parent_id": "01a2a511-53c0-7407-b3eb-4fb5478d5c19",
         "role": "assistant",
         "route_source": "default",
         "siblings": [
-          "01a2a455-1c3b-71a7-ba6b-7533befc8993",
-          "01a2a455-1c4c-7765-9fc0-502b6bfecbb2"
+          "01a2a511-53c6-70e2-a57e-fff808686f33",
+          "01a2a511-53d1-74b3-b9e9-3538dbee3409"
         ],
         "status": "complete",
         "thinking": "hmm"
       }
     ],
     "revision": 5
+  },
+  "usage": {
+    "usage": {
+      "archived_chats": 0,
+      "attachment_files": 1,
+      "conversations": 1,
+      "enabled_plugins": 0,
+      "messages": 3,
+      "output_tokens": 6,
+      "projects": 1,
+      "space_files": 1,
+      "storage_bytes": 15,
+      "unread_notifications": 1,
+      "uploads": 0
+    }
   },
   "workspace": {
     "can_manage": true,

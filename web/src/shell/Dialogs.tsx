@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, messageOf } from '../api/client';
 import { copyText, readPicture, saveFile } from '../lib/util';
-import { imageModel } from '../lib/media';
+import { MoveDialog, ProjectDialog } from '../features/Projects';
+import { PostDialog } from '../features/Post';
+import { imageModel, uploadOf } from '../lib/media';
 import { app, toast, type Ask, type Picture } from '../state/app';
-import { changePicture } from '../state/chat';
+import { changePicture, chat } from '../state/chat';
 import { useStore } from '../state/store';
 import { Icon, type IconName } from './Icon';
 
@@ -26,11 +28,17 @@ export function Dialogs() {
   const question = useStore(app, (s) => s.ask);
   const picture = useStore(app, (s) => s.picture);
   const shareId = useStore(app, (s) => s.shareId);
+  const posting = useStore(app, (s) => s.posting);
+  const moving = useStore(app, (s) => s.moving);
+  const projectForm = useStore(app, (s) => s.projectForm);
   return (
     <>
       {question && <Question key={question.title} question={question} />}
       {picture && <Viewer picture={picture} />}
       {shareId && <Share id={shareId} />}
+      {posting && <PostDialog picture={posting} />}
+      {moving && <MoveDialog conv={moving} />}
+      {projectForm && <ProjectDialog form={projectForm} />}
     </>
   );
 }
@@ -65,7 +73,9 @@ function Question({ question }: { question: Ask }) {
 
 function Viewer({ picture }: { picture: Picture }) {
   const close = () => app.set({ picture: null });
-  const canChange = useStore(app, (s) => !!s.models?.images && !!imageModel(s.models, '', true)) && !picture.src.startsWith('data:image/svg');
+  const temporary = useStore(chat, (s) => s.temporary); // it cannot make pictures
+  const canChange = useStore(app, (s) => !!s.models?.images && !!imageModel(s.models, '', true)) && !temporary && !picture.src.startsWith('data:image/svg');
+  const canPost = useStore(app, (s) => s.canPost) && !!uploadOf(picture.src);
   const save = async () => {
     try {
       const blob = await readPicture(picture.src);
@@ -78,6 +88,7 @@ function Viewer({ picture }: { picture: Picture }) {
       <div className="viewer-bar">
         <button className="icon-btn" type="button" aria-label="Close" onClick={close}><Icon name="x" /></button>
         {canChange && <button className="icon-btn" type="button" aria-label="Change this picture" onClick={() => { close(); changePicture(picture.src, picture.alt).catch(() => toast('Could not attach the picture.')); }}><Icon name="pencil" /></button>}
+        {canPost && <button className="btn sm" type="button" onClick={() => app.set({ picture: null, posting: picture })}>Post with Buffer</button>}
         <button className="icon-btn" type="button" aria-label="Share or save" onClick={save}><Icon name="share" /></button>
       </div>
       <div className="viewer-stage"><img src={picture.src} alt={picture.alt} /></div>

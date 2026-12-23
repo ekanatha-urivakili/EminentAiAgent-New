@@ -209,6 +209,14 @@ func (s *Server) runTurn(ctx context.Context, userID uuid.UUID, in store.TurnInp
 	if err != nil {
 		return err
 	}
+	instructions := customInstructions(settings["instructions"])
+	project, err := s.db.ProjectInstructions(ctx, userID, turn.ConversationID)
+	if err != nil {
+		return err
+	}
+	if project != "" { // last, because it is more specific
+		instructions += "\nFor the project of this chat: " + project
+	}
 
 	turns := make([]prompt.ChatTurn, 0, len(path))
 	imagesAt := -1 // only the latest message with images sends them again; each costs a lot of context
@@ -235,7 +243,7 @@ func (s *Server) runTurn(ctx context.Context, userID uuid.UUID, in store.TurnInp
 		turns = append(turns, t)
 	}
 
-	msgs, version, fit := prompt.BuildChat(customInstructions(settings["instructions"]), turns, s.contextTokens(ctx, in.Model))
+	msgs, version, fit := prompt.BuildChat(instructions, turns, s.contextTokens(ctx, in.Model))
 	start := chat.StartRequest{
 		ID:       turn.GenerationID.String(),
 		OwnerID:  userID.String(),
@@ -421,6 +429,17 @@ func customInstructions(raw json.RawMessage) string {
 		parts = append(parts, "How to respond: "+style)
 	}
 	return strings.Join(parts, "\n")
+}
+
+// personalInstructions returns what the owner of a chat that is not saved set for every chat. Without a
+// database there are no accounts and so no settings.
+func (s *Server) personalInstructions(ctx context.Context, owner string) (string, error) {
+	id, err := uuid.Parse(owner)
+	if err != nil || s.db == nil {
+		return "", nil
+	}
+	settings, err := s.db.GetSettings(ctx, id)
+	return customInstructions(settings["instructions"]), err
 }
 
 // ---- Text documents ----

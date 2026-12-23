@@ -6,7 +6,7 @@ then also runs on Railway: see `docs/railway.md`.
 
 ## Docs that describe the target, not the code
 
-- `ARCHITECTURE.md` section 0 is what is built; the rest is the plan. Not built: Eino, the MCP SDK, Tauri, `golang-migrate`, the importer.
+- `ARCHITECTURE.md` section 0 is what is built; the rest is the plan. Not built: Eino, the MCP SDK, Tauri, `golang-migrate`.
   Check `go.mod` and the code before relying on it. When you depart from it on purpose, update it in the same change.
 - `sqlc.yaml` exists, but nothing is generated. Queries are hand-written pgx in `internal/store`.
 - `.agents/skills/go-ai-agent-architect/SKILL.md` holds the security and grounding standards. Read it before work on
@@ -76,7 +76,7 @@ docker rm -f eai-test-pg && docker network rm eai-test
 
 There are two until `docs/pwa-plan.md` step 6. New features go into the new app; the classic page gets fixes. `/` leads to the app, and `/?from=app` opens
 the classic page. The app never asks the user to switch: build what is missing, or say that it is not there. Addresses with `#share=` and `#reset=` and
-`/connect/buffer` must stay in the classic page, the only one that reads them.
+`/connect/buffer` must keep leading to the classic page: it reads them, and passes shared chats and the Buffer sign-in on to the app.
 
 A new slash command goes into `internal/skills`, and also into `guideData.ts` and `docs/guide.md`. Try it with the real model.
 

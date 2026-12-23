@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +26,8 @@ import (
 	"github.com/eminentai/eminentai-local/internal/hostbridge"
 	"github.com/eminentai/eminentai-local/internal/httpapi"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/jobrunner"
+	"github.com/eminentai/eminentai-local/internal/jobs"
 	"github.com/eminentai/eminentai-local/internal/llm"
 	"github.com/eminentai/eminentai-local/internal/mail"
 	"github.com/eminentai/eminentai-local/internal/redact"
@@ -38,6 +41,13 @@ import (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		runHealthcheck()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "import-legacy" {
+		if err := runImport(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "Import stopped:", err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -109,8 +119,10 @@ func main() {
 			return err == nil && engines[hostbridge.EngineWhisper].Installed
 		})
 	}
+	var vault *crypto.Vault
 	if cfg.DataKey != "" {
-		vault, err := crypto.NewVault([]byte(cfg.DataKey))
+		var err error
+		vault, err = crypto.NewVault([]byte(cfg.DataKey))
 		if err != nil {
 			logger.Error("data_key_invalid", "error", err)
 			os.Exit(1)
@@ -119,6 +131,16 @@ func main() {
 		if db != nil {
 			handler.WithBuffer(buffer.New())
 		}
+	}
+
+	var searches *jobrunner.Runner
+	if db != nil {
+		var digests jobrunner.Mailer
+		if cfg.MailOn {
+			digests = mailer
+		}
+		searches = jobrunner.New(db, jobs.NewReed(), vault, digests, cfg.PublicURL+"/app/jobs", logger)
+		handler.WithJobs(searches).WithInbox(mail.NewInbox(cfg.MailpitURL))
 	}
 
 	if cfg.DocsSocket != "" {
@@ -181,6 +203,7 @@ func main() {
 	go func() { _, _ = models.ListModels(ctx) }() // fills the cache, so that the first chat does not wait for it
 	if db != nil {
 		go purgeExpired(ctx, db, logger)
+		go searches.Loop(ctx)
 	}
 
 	<-ctx.Done()

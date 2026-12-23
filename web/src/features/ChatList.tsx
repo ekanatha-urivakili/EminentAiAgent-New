@@ -1,21 +1,36 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { Conversation, SearchHit } from '../api/types';
-import { shortDate, withoutPictures } from '../lib/util';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { api, messageOf } from '../api/client';
+import type { Conversation, Project, SearchHit, Thread } from '../api/types';
+import { saveFile, shortDate, withoutPictures } from '../lib/util';
 import { MenuButton } from '../shell/Dialogs';
 import { Icon } from '../shell/Icon';
-import { app, ask, changeConv, deleteConv, navigate, routeOf, searchMessages } from '../state/app';
+import { app, ask, changeConv, deleteConv, navigate, routeOf, searchMessages, toast } from '../state/app';
 import { useStore } from '../state/store';
+import { projectMenu } from './Projects';
+
+async function exportConv(c: Conversation): Promise<void> {
+  try {
+    const { messages } = await api<Thread>(`/api/branches/${c.active_branch_id ?? c.id}/messages`);
+    const text = `# ${c.title || 'New chat'}\n\n` + (messages ?? []).map((m) => `### ${m.role === 'user' ? 'You' : 'EminentAI'}\n\n${m.content}`).join('\n\n') + '\n';
+    const name = (c.title || 'chat').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'chat';
+    await saveFile(new Blob([text], { type: 'text/markdown' }), name + '.md');
+  } catch (err) { toast('Could not export: ' + messageOf(err)); }
+}
 
 export const convMenu = (c: Conversation) => [
   { label: c.pinned_at ? 'Unpin' : 'Pin', icon: 'pin' as const, run: () => void changeConv(c, { pinned: !c.pinned_at }) },
-  { label: 'Rename', icon: 'pencil' as const, run: () => ask({ title: 'Rename chat', text: '', ok: 'Rename', input: c.title, run: (title) => changeConv(c, { title }) }) },
+  { label: 'Rename', icon: 'pencil' as const, run: () => ask({ title: 'Rename chat', text: '', ok: 'Rename', input: c.title, run: async (title) => { await changeConv(c, { title }); } }) },
   { label: 'Share', icon: 'share' as const, run: () => app.set({ shareId: c.id }) },
-  { label: 'Archive', icon: 'archive' as const, run: () => { void changeConv(c, { archived: true }); if (routeOf(app.get().path).chat === c.id) navigate('/app/', true); } },
+  { label: 'Export', icon: 'download' as const, run: () => void exportConv(c) },
+  { label: 'Move to project', icon: 'folder' as const, run: () => app.set({ moving: c }) },
+  c.archived ? { label: 'Restore', icon: 'archive' as const, run: () => void changeConv(c, { archived: false }) }
+    : { label: 'Archive', icon: 'archive' as const, run: () => { void changeConv(c, { archived: true }); if (routeOf(app.get().path).chat === c.id) navigate('/app/', true); } },
   { label: 'Delete', icon: 'trash' as const, danger: true, run: () => deleteConv(c) },
 ];
 
 export function ChatList() {
   const convs = useStore(app, (s) => s.convs);
+  const projects = useStore(app, (s) => s.projects);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const q = query.trim().toLowerCase();
@@ -43,22 +58,40 @@ export function ChatList() {
           <span className="cell-main"><b>{titles.get(hit.conversation_id) || 'Chat'}</b><small>{withoutPictures(hit.content, '[picture]').replace(/\s+/g, ' ').slice(0, 110)}</small></span></a></li>
       ))}</ul></>}
       {pinned.length > 0 && <><h2>Pinned</h2><ul>{pinned.map((c) => <Row key={c.id} conv={c} />)}</ul></>}
+      <div className="list-sec"><h2>Projects</h2><button className="icon-btn" type="button" aria-label="New project" onClick={() => app.set({ projectForm: {} })}><Icon name="plus" size="sm" /></button></div>
+      <ul>{(projects ?? []).filter((p) => !q || p.name.toLowerCase().includes(q)).map((p) => <ProjectRow key={p.id} project={p} />)}</ul>
       <h2>Recent</h2>
       {convs === null ? <p className="muted" aria-busy="true">Loading…</p> : recent.length ? <ul>{recent.map((c) => <Row key={c.id} conv={c} />)}</ul>
         : <p className="muted">{q ? 'No matching chats.' : 'No chats yet.'}</p>}
+      <ul className="list-end"><li><Go to="/app/archive"><Icon name="archive" size="sm" /><span className="conv-title muted">Archived chats</span></Go></li></ul>
     </section>
   );
 }
 
-function Row({ conv }: { conv: Conversation }) {
-  const active = useStore(app, (s) => routeOf(s.path).chat === conv.id);
-  const href = '/app/c/' + conv.id;
+/** A link of the list. With a key held down, the browser opens another tab or window. */
+function Go({ to, children }: { to: string; children: React.ReactNode }) {
+  const active = useStore(app, (s) => s.path === to);
+  const open = (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); };
+  return <a className="conv" href={to} aria-current={active ? 'page' : undefined} onClick={open}>{children}</a>;
+}
+
+function ProjectRow({ project }: { project: Project }) {
+  const chats = useStore(app, (s) => s.convs?.filter((c) => c.project_id === project.id).length ?? 0);
   return (
     <li>
-      <a className="conv" href={href} aria-current={active ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(href); }}>
+      <Go to={'/app/p/' + project.id}><Icon name="folder" size="sm" /><span className="conv-title">{project.name}</span>{chats > 0 && <small className="muted" aria-label={chats === 1 ? '1 chat' : `${chats} chats`}>{chats}</small>}</Go>
+      <MenuButton label={'Options for ' + project.name} items={projectMenu(project)} />
+    </li>
+  );
+}
+
+export function Row({ conv }: { conv: Conversation }) {
+  return (
+    <li>
+      <Go to={'/app/c/' + conv.id}>
         {conv.generating && <span className="dot" role="img" aria-label="Replying" />}
         <span className="conv-title">{conv.title || 'New chat'}</span><time dateTime={conv.updated_at}>{shortDate(conv.updated_at)}</time>
-      </a>
+      </Go>
       <MenuButton label={'Options for ' + (conv.title || 'chat')} items={convMenu(conv)} />
     </li>
   );

@@ -70,7 +70,7 @@ describe('Model provider grouping and routing', () => {
         { name: 'openai/gpt-6.2-sol', provider: 'OpenAI' },
         { name: 'anthropic/claude-opus-5-6', provider: 'Anthropic', capabilities: ['completion', 'vision', 'thinking'] },
       ],
-      images: false, video: false, image_models: [], style_match: '',
+      voice: false, images: false, video: false, image_models: [], style_match: '',
       photo_edit: { match: '', except: '' },
     };
     expect(groupModels(models)).toEqual([

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Project } from '../api/types';
 import { MenuButton } from '../shell/Dialogs';
 import { Icon } from '../shell/Icon';
 import { app, currentModel, navigate, providerOf } from '../state/app';
@@ -8,19 +9,22 @@ import { convMenu } from './ChatList';
 import { Composer } from './Composer';
 import { LiveMessage, MessageView } from './Message';
 
-export function ChatView({ id }: { id: string }) {
-  useEffect(() => { void openChat(id); }, [id]);
+export function ChatView({ id, project = '', temporary = false }: { id: string; project?: string; temporary?: boolean }) {
+  useEffect(() => { void openChat(id, { project, temporary }); }, [id, project, temporary]);
   const { conv, messages, loading, missing, busy, error } = useStore(chat, (s) => s);
   const writing = useStore(live, (s) => s.on);
   const listed = useStore(app, (s) => s.convs?.find((c) => c.id === conv?.id));
   const shown = listed ?? conv;
   const last = messages.at(-1);
+  const group = useStore(app, (s) => s.projects?.find((p) => p.id === (shown ? shown.project_id : project)));
+  const title = temporary ? 'Temporary chat' : shown?.title || 'New chat';
   const { scroller, content, away, toEnd } = useFollow(id, messages.length + (writing ? 1 : 0));
   return (
-    <section className="chat" aria-label={shown?.title || 'New chat'}>
+    <section className="chat" aria-label={title}>
       <header className="chat-head">
         <button className="icon-btn only-narrow" type="button" aria-label="Back to chats" onClick={() => navigate('/app/')}><Icon name="arrow-left" /></button>
-        <h1>{shown ? shown.title || 'New chat' : 'New chat'}</h1>
+        <div className="chat-title"><h1>{title}</h1>{group && <button type="button" aria-label={'Open the project ' + group.name} onClick={() => navigate('/app/p/' + group.id)}><Icon name="folder" size="xs" /><span>{group.name}</span></button>}</div>
+        {!id && !project && !messages.length && !busy && <button className="icon-btn" type="button" aria-label="Temporary chat" title="Temporary chat: nothing is saved" aria-pressed={temporary} onClick={() => navigate(temporary ? '/app/new' : '/app/temporary', true)}><Icon name="ghost" /></button>}
         {shown && <MenuButton label="Chat options" items={convMenu(shown)} />}
         <button className="icon-btn" type="button" aria-label="New chat" onClick={() => navigate('/app/new')}><Icon name="compose" /></button>
       </header>
@@ -28,7 +32,7 @@ export function ChatView({ id }: { id: string }) {
         <div className="thread" ref={content}>
           {loading && <span className="spinner" role="img" aria-label="Loading" />}
           {missing && <div className="notice" role="alert"><p>{missing}</p><button className="btn" type="button" onClick={() => navigate('/app/', true)}>Back to chats</button></div>}
-          {!loading && !missing && !messages.length && !busy && <Welcome />}
+          {!loading && !missing && !messages.length && !busy && <Welcome project={group} temporary={temporary} />}
           {messages.map((m, i) => <MessageView key={m.id} m={m} question={messages[i - 1]?.content} />)}
           {writing && <LiveMessage />}
           {!busy && last?.role === 'user' && (
@@ -43,12 +47,19 @@ export function ChatView({ id }: { id: string }) {
   );
 }
 
-function Welcome() {
+function Welcome({ project, temporary }: { project?: Project; temporary: boolean }) {
   const name = useStore(app, (s) => s.name).trim().split(/\s+/)[0];
   const model = useStore(app, () => currentModel());
   const provider = useStore(app, () => providerOf(model));
+  if (temporary) {
+    return (
+      <div className="welcome"><h2>Temporary chat</h2>
+        <p className="muted">It is not saved, and it is gone when you leave it or close the app. Your own instructions still apply.{provider && ` Your messages are sent to ${provider} for a reply.`}</p>
+      </div>
+    );
+  }
   return (
-    <div className="welcome"><h2>{name ? `Hi ${name}, what can I help with?` : 'What can I help with?'}</h2>
+    <div className="welcome"><h2>{project ? `New chat in ${project.name}` : name ? `Hi ${name}, what can I help with?` : 'What can I help with?'}</h2>
       <p className="muted">{provider ? `Your messages are sent to ${provider} for a reply.` : model ? 'Chats stay on your own hardware.' : ''}</p>
       <p className="welcome-links"><button className="link-btn" type="button" onClick={() => navigate('/app/guide')}>Read the Guide &amp; FAQs</button></p>
     </div>

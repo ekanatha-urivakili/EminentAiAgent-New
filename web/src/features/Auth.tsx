@@ -1,25 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, messageOf } from '../api/client';
 import type { PasskeyOptions, SecondStep, User } from '../api/types';
+import { passkeysHere, usePasskey } from '../lib/passkeys';
 import { Icon } from '../shell/Icon';
 import { enter } from '../state/app';
 
-const fromB64 = (t: string) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-const toB64 = (b: ArrayBuffer) => btoa(Array.from(new Uint8Array(b), (n) => String.fromCharCode(n)).join(''));
-/** Browsers refuse passkeys on an IP address. */
-const passkeysHere = () => 'PublicKeyCredential' in window && !/^[\d.]+$|^\[/.test(location.hostname);
-
-async function usePasskey(step: PasskeyOptions): Promise<User> {
-  const cred = await navigator.credentials.get({ publicKey: {
-    challenge: fromB64(step.challenge), rpId: step.rp_id, userVerification: 'required', timeout: 120_000,
-    allowCredentials: (step.credential_ids ?? []).map((id) => ({ type: 'public-key', id: fromB64(id) })),
-  } }) as PublicKeyCredential;
-  const answer = cred.response as AuthenticatorAssertionResponse;
-  return api<User>('/api/auth/login/passkey', 'POST', {
-    ticket: step.ticket, credential_id: toB64(cred.rawId), client_data_json: toB64(answer.clientDataJSON),
-    authenticator_data: toB64(answer.authenticatorData), signature: toB64(answer.signature),
-  });
-}
 const explain = (err: unknown) => {
   if ((err as Error).name === 'NotAllowedError') return 'Cancelled, or no passkey was found for this address.';
   return err instanceof ApiError && err.status === 401 && !err.code ? 'That email and password do not match.' : messageOf(err);

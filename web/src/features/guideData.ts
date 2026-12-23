@@ -152,7 +152,8 @@ export const GUIDE_ITEMS: GuideItem[] = [
     steps: [
       'Use the Search box in Chats to run PostgreSQL full-text search across every saved message.',
       'Open the chat menu (⋯) to Rename, Pin to top, Archive, Delete, or Share a frozen read-only snapshot link (revokable any time).',
-      'In the classic page top bar, click the ghost icon for a Temporary chat that is never saved to history.',
+      'Archived chats are at the end of the chat list. Open one to read it, or press Restore.',
+      'In an empty new chat, press the ghost icon for a Temporary chat. It is not saved, and it is gone when you leave it. A cloud model still receives the messages.',
     ],
     examples: [
       { label: 'Search past technical decisions', kind: 'config', text: 'In the Chats search bar, type: postgres migration OR passkey' },
@@ -199,7 +200,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'skills',
     title: 'Code slash commands (/code-review, /debug, /sql, /commit-message and more)',
     summary: 'Type / in Chat to apply strict, grounded engineering prompts that never alter the cached system prefix.',
-    where: 'Chat composer (PWA & Classic)',
+    where: 'The message box of a chat',
     steps: [
       'Type / in the message box and pick a skill with arrow keys or tap.',
       'Paste code, a diff, an error traceback, or attach a source file right after the command.',
@@ -224,7 +225,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'skills',
     title: 'Writing, planning & learning slash commands (/summarize, /email, /compare, /quiz and more)',
     summary: 'Fast, structured single-turn workflows for documents, clear prose, translations, and step-by-step plans.',
-    where: 'Chat composer (PWA & Classic)',
+    where: 'The message box of a chat',
     steps: [
       'Type / and pick a command, then add your text, or attach a file for /summarize.',
       'Works identically with local Ollama models and OpenAI / Claude API keys.',
@@ -249,7 +250,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'agents',
     title: 'Read-only AI Agents (code-reviewer, security-auditor, debugger, architect, explorer, sql-reviewer, devops-reviewer)',
     summary: 'Multi-step agents that explore a project folder you allow, via sandboxed read-only tools (list_directory, read_file, search_files, search_content) with Ollama, OpenAI, or Claude.',
-    where: 'Agents tab (/app/agents), Classic Agents, or CLI (cmd/agent)',
+    where: 'Agents tab (/app/agents), or CLI (cmd/agent)',
     steps: [
       'Open the Agents tab, select a read-only role, and choose Ollama (local) or an OpenAI / Claude model.',
       'Describe your goal or click Use example, then click Run agent.',
@@ -270,7 +271,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'agents',
     title: 'Write & Web AI Agents with Human Approval (engineer, test-writer, refactorer, doc-writer, researcher)',
     summary: 'Agents that propose file edits or public web fetches — every write_file and web.fetch pauses for your explicit Approve/Reject with exact payload preview.',
-    where: 'Agents tab (/app/agents), Classic Agents, or CLI (cmd/agent)',
+    where: 'Agents tab (/app/agents), or CLI (cmd/agent)',
     steps: [
       'Pick engineer, test-writer, refactorer, doc-writer, or researcher and choose Ollama, OpenAI, or Claude.',
       'When the agent proposes write_file or web.fetch, the run pauses (releasing the GPU lane immediately) and shows the exact arguments and policy reason.',
@@ -327,18 +328,39 @@ export const GUIDE_ITEMS: GuideItem[] = [
     id: 'buffer-space-projects',
     category: 'tools',
     title: 'Post with Buffer, Space files, Projects, Plugins, Dot & Voice',
-    summary: 'Publish pictures via Buffer OAuth, store reusable Space docs, organize chats into Projects with scoped instructions, track alerts in Dot, and dictate with Whisper.',
-    where: 'Space tab · More tab → Plugins, Projects, Dot, Logs',
+    summary: 'Publish pictures via Buffer OAuth, store reusable Space docs, organize chats into Projects with scoped instructions, keep notes in Dot, and dictate with Whisper.',
+    where: 'Space tab · Chat list → Projects · More tab → Dot, Plugins, Logs',
     steps: [
-      'Buffer: Open More → Plugins → Buffer → Connect (OAuth), then click any picture of a saved chat in that page → Post to save as Draft or add to Queue. Models and agents can never post on your behalf.',
+      'Buffer: Open More → Plugins → Buffer → Connect (OAuth). Then open any picture of a saved chat → Post with Buffer, and save it as a draft or add it to the queue. Models and agents can never post on your behalf.',
       'Space → Project folders: allow the folders that agents may read or change.',
       'Space → Documents: upload what you reuse across chats (specs, style guides, reference tables), then press Use in chat.',
-      'Projects: Group related chats with project-specific instructions and Space files.',
-      'Voice: With Whisper installed (host/engines.sh voice), click the microphone in the classic composer to transcribe locally, or use Read Aloud on replies.',
+      'Projects: Press + next to Projects in the chat list. The model gets the instructions of a project with every message in its chats. Move a chat with ⋯ → Move to project. Documents of a project are read when you press Use in chat.',
+      'Dot (More → Dot): short notes to yourself, and from the app about new jobs and agents that wait for you. Unread ones are counted on the More tab.',
+      'Voice: press the microphone in the message box, speak, and press it again. It needs host/engines.sh voice once, and https or localhost. The speaker below a reply reads it aloud.',
     ],
     examples: [
-      { label: 'Buffer posting workflow', kind: 'config', text: '1. Plugins → Buffer → Connect\n2. Generate or attach images in a saved chat\n3. Click an image → Post → pick channel → Save as draft or Add to queue' },
+      { label: 'Buffer posting workflow', kind: 'config', text: '1. Plugins → Buffer → Connect\n2. Generate or attach images in a saved chat\n3. Open a picture → Post with Buffer → pick channel → Save as draft or Add to queue' },
       { label: 'Custom instructions example (Settings → Personalization)', kind: 'config', text: 'About me: Senior Go & TypeScript engineer building local-first web apps.\nHow to respond: Lead with direct answers and concrete code. Flag edge cases and assumptions concisely.' },
+    ],
+  },
+  {
+    id: 'jobs-mail-import',
+    category: 'tools',
+    title: 'Job search, Mail, and chats from the earlier app',
+    summary: 'Find jobs that fit you, by hand or every day, read the mail that the app sent you, and bring your chats from the earlier EminentAi app.',
+    where: 'More tab → Jobs, Mail · host/import.sh',
+    steps: [
+      'Jobs → Your search: enter job titles and skills. Place, pay, days since posting and words to avoid are optional. Matching uses rules, not a model.',
+      'Where it looks: add a free Reed key, or import a JSON file with jobs. Your titles, skills and place are sent to Reed. A CV is optional and stays on your machine.',
+      'Search now: each job shows its points out of 100, the reasons and the risks. Report saves the list as a Markdown file.',
+      'Search every day: new jobs that fit are noted in Dot, and by mail if you want.',
+      'Mail: password links and job digests that the app sent to your own address. Nobody else sees them, not even the admin.',
+      'Earlier app: run host/import.sh on the Mac. It only counts until you add --apply, and a chat comes only once.',
+    ],
+    examples: [
+      { label: 'A file for “Import jobs”', kind: 'config', text: '[{ "title": "Go engineer", "company": "Example Ltd", "location": "Leeds",\n   "url": "https://example.com/jobs/1", "description": "Go and PostgreSQL, hybrid" }]' },
+      { label: 'Count what an import would bring', kind: 'shell', text: 'bash host/import.sh path/to/eminentai.db you@example.com --images path/to/Generated_images' },
+      { label: 'Import the chats', kind: 'shell', text: 'bash host/import.sh path/to/eminentai.db you@example.com --images path/to/Generated_images --apply' },
     ],
   },
   {
@@ -346,7 +368,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
     category: 'security',
     title: 'Two-Step Verification, PWA install (iPhone & Mac), HTTPS, Tunnel & Railway',
     summary: 'Protect your account with TOTP or Touch ID / Face ID passkeys, install the PWA on your Home Screen or Dock, reach your Mac remotely, or deploy cloud-only to Railway.',
-    where: 'More → Install this app · Classic Settings → Security · host/ scripts',
+    where: 'More → Install this app · More → Settings → Security · host/ scripts',
     steps: [
       'Security: Enable TOTP authenticator app and/or Passkeys (Touch ID / Face ID / security key) in Settings → Security, and save your 10 one-time recovery codes.',
       'Mac Dock install: Open http://localhost:5210/app/ in Safari (File → Add to Dock) or Chrome (install icon in address bar).',
@@ -379,7 +401,7 @@ export const FAQ_ITEMS: FAQItem[] = [
   {
     id: 'agents-cloud-models',
     q: 'Can the 12 built-in AI agents use OpenAI or Claude API keys instead of Ollama?',
-    a: 'Yes. In the PWA Agents tab (/app/agents), the Classic Agents view, and the CLI (cmd/agent -model anthropic/... or -model openai/...), you can pick any configured Ollama, Anthropic, OpenAI, Gemini, OpenRouter, or custom OpenAI-compatible model per run.',
+    a: 'Yes. In the Agents tab (/app/agents) and the CLI (cmd/agent -model anthropic/... or -model openai/...), you can pick any configured Ollama, Anthropic, OpenAI, Gemini, OpenRouter, or custom OpenAI-compatible model per run.',
     tags: ['agents', 'openai', 'claude', 'ollama', 'cli'],
   },
   {
@@ -442,8 +464,8 @@ export const FAQ_ITEMS: FAQItem[] = [
   },
   {
     id: 'pwa-vs-classic',
-    q: 'What is the classic page, and will the app ask me to open it?',
-    a: 'No. Pictures, GIFs and videos used to be made only there, and the app makes them itself now. The main address leads to the app. Plugins and Buffer, Projects, Dot, Logs, voice, temporary chats and full settings are still in the classic page: they open only when you choose them in More, and Back to the app returns. Both use the same account and chats.',
+    q: 'What is the classic page, and do I need it?',
+    a: 'No. It is the earlier page of this app. Everything it does is in the app now, and the app never sends you there. Only links from password mails still open in it. Both use the same account and chats.',
     tags: ['pwa', 'classic', 'app', 'iphone'],
   },
   {
@@ -556,7 +578,7 @@ export const FAQ_ITEMS: FAQItem[] = [
   {
     id: 'password-reset',
     q: 'How do local password reset emails work?',
-    a: 'Locally, reset emails go to Mailpit instead of the public internet. Run ./.start.sh --mailpit-ui (or compose.mailpit-ui.yaml) and open http://127.0.0.1:18025 to view the reset link, then close the Mailpit UI when finished.',
+    a: 'Locally, reset emails go to Mailpit instead of the public internet. If you are signed in on another device, open More → Mail there. Otherwise run ./.start.sh --mailpit-ui (or compose.mailpit-ui.yaml) and open http://127.0.0.1:18025 to view the reset link, then close the Mailpit UI when finished.',
     tags: ['password', 'reset', 'mailpit', 'auth'],
   },
   {

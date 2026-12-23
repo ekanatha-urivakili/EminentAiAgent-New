@@ -1,6 +1,6 @@
 # Plan: React, Vite and TypeScript PWA with an iOS tab bar
 
-**Status, 23 December 2026:** steps 1 and 2 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 3 is built except for Post with Buffer. Step 5 is built too, but not yet tried on a real iPhone. Of step 4, Agents, Space and sharing are built. Part of step 6 came early: `/` and `/c/<id>` lead to the app, and the classic page opens with `/?from=app` for what is missing. The [feature list](#feature-list) shows what still opens in the classic page.
+**Status, 23 December 2026:** steps 1 to 4 are built and served at `/app/`, next to the classic page (`internal/httpapi/ui.html`, about 5,000 lines without a build step). Step 5 is built too, but not yet tried on a real iPhone. Part of step 6 came early: `/` and `/c/<id>` lead to the app. Nothing in the app opens the classic page any more; it is still at `/?from=app`. Every row of the [feature list](#feature-list) says "New app", so the rest of step 6 can start after a real iPhone was tried.
 
 ## Goal
 
@@ -47,7 +47,7 @@ A tab bar in the iOS 26 style: it floats above the content at the bottom, on a t
 | **Create** | Images, styles, GIFs, remix, video and carousels |
 | **Agents** | Runs, and approvals that wait for you (badge) |
 | **Space** | Files |
-| **More** | Plugins, Dot, Logs, Settings |
+| **More** | Dot, Jobs, Mail, Plugins, Logs, Settings |
 
 Rules, following Apple's [tab bar guidance](https://developer.apple.com/design/human-interface-guidelines/tab-bars):
 
@@ -109,7 +109,7 @@ internal/webui/   go:embed of web/dist, headers, fallback to index.html
 
 ## Steps
 
-Each step is a pull request that can be merged by itself. The app lives at `/app`. Both pages use the same API and session. Shared chats (`/#share=`), password links (`/#reset=`) and `/connect/buffer` still need the classic page, because only its script reads them.
+Each step is a pull request that can be merged by itself. The app lives at `/app`. Both pages use the same API and session. Three addresses still arrive at the classic page. It passes shared chats (`/#share=`) on to `/app/shared`, finishes the Buffer sign-in at `/connect/buffer` and returns to `/app/plugins`, and shows the form for password links (`/#reset=`). Step 6 has to move these first.
 
 | Step | Result | Done when |
 | --- | --- | --- |
@@ -132,18 +132,21 @@ Step 6 can start when every row says "New app".
 | Chat | Pictures, photo changes, styles, GIFs, remix, video | New app |
 | Chat | Diagrams (Mermaid and draw.io), looking up earlier messages | New app |
 | Carousel | Carousel Studio | Its own page at `/carousel`, opened from Create |
-| Chat | Post with Buffer | Classic |
-| Chat | Temporary chats, voice input, reading aloud | Classic |
-| Chats | Projects, archive | Classic |
-| Shared chat | The public read-only page | Classic |
+| Chat | Post with Buffer (connecting it is under Plugins) | New app |
+| Chat | Temporary chats | New app |
+| Chat | Voice input, reading aloud | New app |
+| Chats | Projects, archive | New app |
+| Shared chat | The public read-only page | New app |
 | Agents | Project folder, runs, model picker (Ollama/OpenAI/Claude), approvals | New app |
 | Guide & FAQs | Searchable feature guide, copyable/tryable examples, FAQs | New app |
 | Space | Project folders for agents; upload, find, use in a chat, delete | New app |
-| Dot | Notes, alerts | Classic; the new app shows the unread count |
-| Plugins | Connectors, Buffer | Classic |
-| Logs | Problems, sessions, system health, usage | Classic |
+| Dot | Notes, and notes from the app about jobs and approvals | New app |
+| Plugins | Connectors, Buffer | New app |
+| Jobs | Search, schedule, CV, import, report | New app |
+| Mail | Mail from the app to your own address | New app |
+| Logs | Problems, sessions, system health, usage | New app |
 | Settings | Light and dark, Enter sends, show thinking, picture model | New app |
-| Settings | Visual style, voice, instructions, notifications, two-step verification, password, data | Classic |
+| Settings | Visual style, voice, instructions, notifications, two-step verification, password, data | New app |
 
 ## Tests and limits
 

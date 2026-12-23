@@ -29,6 +29,7 @@ import (
 	"github.com/eminentai/eminentai-local/internal/docs"
 	"github.com/eminentai/eminentai-local/internal/guardrails"
 	"github.com/eminentai/eminentai-local/internal/image"
+	"github.com/eminentai/eminentai-local/internal/jobrunner"
 	"github.com/eminentai/eminentai-local/internal/mail"
 	"github.com/eminentai/eminentai-local/internal/ollama"
 	"github.com/eminentai/eminentai-local/internal/prompt"
@@ -83,6 +84,8 @@ type Server struct {
 	voiceReady func(context.Context) bool
 	vault      *crypto.Vault // seals authenticator secrets; nil disables authenticator apps
 	buffer     *bufferLink   // posts to social channels; nil without a database and a vault
+	jobs       *jobrunner.Runner
+	inbox      *mail.Inbox // what the local mail server received; nil hides the page
 	docs       DocumentReader
 	logs       *applog.Log   // recent entries for the Logs page; nil shows only activity
 	docLane    chan struct{} // bounds memory held by large uploads
@@ -125,6 +128,7 @@ func (s *Server) WithDocuments(d DocumentReader) *Server {
 // WithAgents enables the agent routes. folders is the runner that holds the files.
 func (s *Server) WithAgents(m *agents.Manager, folders *workspace.Client) *Server {
 	s.agents, s.folders = m, folders
+	m.OnPause(s.noteApproval)
 	return s
 }
 
@@ -317,6 +321,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/agent/runs/{id}/cancel", s.handleCancelRun)
 	s.mux.HandleFunc("POST /api/agent/runs/{id}/approvals/{stepId}", s.handleDecideRun)
 
+	// Job search
+	s.mux.HandleFunc("GET /api/jobs", s.handleGetJobs)
+	s.mux.HandleFunc("PUT /api/jobs/settings", s.handlePutJobSettings)
+	s.mux.HandleFunc("PUT /api/jobs/reed-key", s.handlePutJobKey)
+	s.mux.HandleFunc("DELETE /api/jobs/reed-key", s.handleDeleteJobKey)
+	s.mux.HandleFunc("PUT /api/jobs/cv", s.handlePutCV)
+	s.mux.HandleFunc("POST /api/jobs/runs", s.handleStartJobRun)
+	s.mux.HandleFunc("GET /api/jobs/runs/{id}", s.handleGetJobRun)
+	s.mux.HandleFunc("GET /api/jobs/runs/{id}/report", s.handleJobReport)
+	s.mux.HandleFunc("POST /api/jobs/import", s.handleImportJobs)
+	s.mux.HandleFunc("PATCH /api/jobs/listings/{id}", s.handlePatchJob)
+
+	// Mail that the local mail server received for this account
+	s.mux.HandleFunc("GET /api/inbox", s.handleListInbox)
+	s.mux.HandleFunc("GET /api/inbox/{id}", s.handleReadInbox)
+	s.mux.HandleFunc("DELETE /api/inbox/{id}", s.handleDeleteInbox)
+
 	// Connectors, Deterministic Job Scoring & Observability
 	s.mux.HandleFunc("GET /api/connectors/catalog", s.handleConnectorsCatalog)
 	s.mux.HandleFunc("POST /api/jobs/score", s.handleJobScore)
@@ -397,8 +418,11 @@ type statelessDocument struct {
 }
 
 // fitStateless builds the prompt of a chat that is not saved the same way as for a saved one.
-func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs []statelessMessage) {
+func (s *Server) fitStateless(ctx context.Context, req *chat.StartRequest, msgs []statelessMessage, instructions string) {
 	var system []string
+	if instructions != "" {
+		system = append(system, instructions)
+	}
 	var turns []prompt.ChatTurn
 	for _, m := range msgs {
 		if m.Role == "system" {
@@ -501,7 +525,12 @@ func (s *Server) handleStartGeneration(w http.ResponseWriter, r *http.Request) {
 		IdempotencyKey:     strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 	}
 	if slices.ContainsFunc(messages, func(m ollama.Message) bool { return m.Role != "system" }) {
-		s.fitStateless(r.Context(), &start, payload.Messages)
+		instructions, err := s.personalInstructions(r.Context(), owner)
+		if err != nil {
+			s.writeStoreError(w, err, "", "load settings")
+			return
+		}
+		s.fitStateless(r.Context(), &start, payload.Messages, instructions)
 	}
 	gen, decision, err := s.manager.Start(start)
 	if errors.Is(err, chat.ErrIdempotencyMismatch) {

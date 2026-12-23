@@ -1,16 +1,15 @@
 import { isInstalled, isIOS } from '../pwa';
 import { app, ask, navigate, setPrefs, signOut } from '../state/app';
 import { useStore } from '../state/store';
-import { Icon } from '../shell/Icon';
+import { Icon, type IconName } from '../shell/Icon';
 import { imageModel } from '../lib/media';
-import { Links } from './Classic';
-
-const MODES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const;
+import { chooseMode, MODES } from '../lib/look';
 
 export function More() {
   const user = useStore(app, (s) => s.user);
   const name = useStore(app, (s) => s.name);
   const prefs = useStore(app, (s) => s.prefs);
+  const unread = useStore(app, (s) => s.unread);
   const models = useStore(app, (s) => s.models);
   const pictureModels = models?.image_models;
   return (
@@ -20,14 +19,16 @@ export function More() {
         <div className="cell"><span className="avatar">{(name || user?.email || 'U').slice(0, 2).toUpperCase()}</span><span className="cell-main"><b>{name || user?.email.split('@')[0]}</b><small>{user?.email}</small></span></div>
       </div>
       <div className="group">
-        <button className="cell" type="button" onClick={() => navigate('/app/guide')}><Icon name="book" /><span className="cell-main"><b>Guide &amp; FAQs</b><small>Every feature, Ollama / OpenAI / Claude setup, and examples</small></span><Icon name="chevron-r" size="sm" /></button>
+        <button className="cell" type="button" onClick={() => navigate('/app/dot')}><Icon name="dot" /><span className="cell-main"><b>Dot</b><small>Notes to yourself, and from the app</small></span>{unread > 0 && <b className="badge">{unread}</b>}<Icon name="chevron-r" size="sm" /></button>
+        <Go page="jobs" icon="work" label="Jobs" hint="Search job boards every day, by your rules" />
+        <Go page="guide" icon="book" label="Guide &amp; FAQs" hint="Every feature, Ollama / OpenAI / Claude setup, and examples" />
       </div>
       <Install />
       <h2>Appearance</h2>
       <div className="group">
         <div className="segments" role="radiogroup" aria-label="Color mode">
           {MODES.map(([mode, label]) => (
-            <label key={mode}><input type="radio" name="mode" checked={prefs.color_mode === mode} onChange={() => setPrefs({ color_mode: mode })} /><span>{label}</span></label>
+            <label key={mode}><input type="radio" name="mode" checked={prefs.color_mode === mode} onChange={() => chooseMode(mode)} /><span>{label}</span></label>
           ))}
         </div>
         <label className="cell"><span className="cell-main"><b>Enter sends</b><small>With a keyboard. Shift and Enter makes a new line.</small></span>
@@ -37,19 +38,24 @@ export function More() {
         {!!pictureModels && pictureModels.length > 1 && <label className="cell"><span className="cell-main"><b>Picture model</b><small>For /generate-image. Photos are changed by one that can</small></span>
           <select className="access" value={imageModel(models, prefs.image_model)?.id} onChange={(e) => setPrefs({ image_model: e.target.value })}>{pictureModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
       </div>
-      <h2>In the classic page</h2>
-      <Links entries={[
-        { label: 'Dot', hint: 'Notes and alerts', icon: 'dot', view: 'dot' },
-        { label: 'Plugins', hint: 'Connect tools and Buffer', icon: 'plugin', view: 'plugins' },
-        { label: 'Logs', hint: 'Problems and your sign-ins', icon: 'logs', view: 'logs' },
-        { label: 'Projects and archive', hint: 'Groups of chats with instructions', icon: 'folder' },
-        { label: 'All settings', hint: 'Security, themes, voice, instructions, data', icon: 'gear', view: 'settings' },
-      ]} />
+      <h2>Account and app</h2>
+      <div className="group">
+        <Go page="settings" icon="gear" label="Settings" hint="Your instructions, look, voice, notifications" />
+        <Go page="security" icon="shield" label="Security" hint="Password, two-step verification, devices" />
+        <Go page="data" icon="archive" label="Your data" hint="Usage, files, export and delete" />
+        <Go page="plugins" icon="plugin" label="Plugins" hint="Buffer, and other services" />
+        <Go page="inbox" icon="mail" label="Mail" hint="What the app sent to your address" />
+        <Go page="logs" icon="logs" label="Logs" hint="Problems, state, and your sign-ins" />
+      </div>
       <div className="group">
         <button className="cell danger" type="button" onClick={() => ask({ title: 'Sign out?', text: 'Your chats stay on your Mac.', ok: 'Sign out', run: signOut })}><Icon name="logout" /><span className="cell-main"><b>Sign out</b></span></button>
       </div>
     </div>
   );
+}
+
+function Go({ page, icon, label, hint }: { page: string; icon: IconName; label: string; hint: string }) {
+  return <button className="cell" type="button" onClick={() => navigate('/app/' + page)}><Icon name={icon} /><span className="cell-main"><b>{label}</b><small>{hint}</small></span><Icon name="chevron-r" size="sm" /></button>;
 }
 
 function Install() {

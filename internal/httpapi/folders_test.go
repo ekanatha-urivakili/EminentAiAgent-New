@@ -203,6 +203,13 @@ func TestFolders_PermissionIsAskedForAndEnforced(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "shop/new.go")); err == nil {
 		t.Fatal("written before the approval")
 	}
+	notes := func() []any { return admin.must("GET", "/api/notifications", nil)["notifications"].([]any) }
+	for deadline := time.Now().Add(5 * time.Second); len(notes()) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	}
+	if got := notes(); len(got) != 1 || got[0].(obj)["resource_id"] != run["id"] || !strings.Contains(got[0].(obj)["body"].(string), "write_file") || strings.Contains(got[0].(obj)["body"].(string), "package shop") {
+		t.Errorf("notes about the approval: %v", got)
+	}
+	admin.must("PUT", "/api/settings", obj{"notifications": obj{"agent_approvals": false}})
 	approve(run)
 	waitRun(t, admin, run["id"], "done")
 	if got, _ := os.ReadFile(filepath.Join(dir, "shop/new.go")); string(got) != "package shop // new" {
@@ -218,6 +225,9 @@ func TestFolders_PermissionIsAskedForAndEnforced(t *testing.T) {
 	}
 	approve(run)
 	waitRun(t, admin, run["id"], "done", "halted")
+	if got := notes(); len(got) != 1 {
+		t.Errorf("a note although they are switched off: %v", got)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "shop/late.go")); err == nil {
 		t.Fatal("written after the folder became read only")
 	}

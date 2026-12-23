@@ -40,6 +40,9 @@ type View struct {
 // StepObserver receives each completed or denied step, for auditing.
 type StepObserver func(ownerID, agentID string, step agent.StepRecord, tainted bool)
 
+// PauseObserver hears when a run starts to wait for its owner's approval.
+type PauseObserver func(ownerID, agentID, runID string, pending agent.PendingApproval)
+
 type entry struct {
 	owner, agent, model, folder string
 	created                     time.Time
@@ -67,6 +70,7 @@ type Manager struct {
 	workspace    Workspace
 	fetch        FetchFunc
 	onStep       StepObserver
+	onPause      PauseObserver
 	retention    time.Duration
 
 	mu     sync.Mutex
@@ -81,6 +85,9 @@ func NewManager(model Model, defaultModel string, ctrl *admission.Controller, ws
 		retention: defaultRetention, runs: make(map[string]*entry),
 	}
 }
+
+// OnPause sets who hears about runs that wait for approval. Call it before the first run.
+func (m *Manager) OnPause(fn PauseObserver) { m.onPause = fn }
 
 // Start launches a run of the given agent on the whole workspace.
 func (m *Manager) Start(ownerID, agentID, goal, model string) (View, error) {
@@ -126,6 +133,11 @@ func (m *Manager) StartIn(ownerID, agentID, goal, model, folder string, ws Works
 	if m.onStep != nil {
 		opts = append(opts, agent.WithStepObserver(func(st agent.StepRecord, tainted bool) {
 			m.onStep(ownerID, agentID, st, tainted)
+		}))
+	}
+	if m.onPause != nil {
+		opts = append(opts, agent.WithPauseObserver(func(runID string, pending agent.PendingApproval) {
+			m.onPause(ownerID, agentID, runID, pending)
 		}))
 	}
 	run := agent.StartRun(goal, def.StepBudget, m.ctrl, newModelStep(m.model, model, def, ws), newToolExec(def, ws, m.fetch), nil, opts...)

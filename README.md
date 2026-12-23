@@ -105,8 +105,10 @@ Generate 5-second portrait video clips (480×832 WebM) locally with **Wan 2.1 1.
 | 📱 **Web &amp; Installable PWA App** | Modern React + Vite + TypeScript app at `/app/`, installable on iPhone Home Screen or macOS Dock with a floating iOS-style bottom TabBar, offline/unreachable auto-reconnect, and automatic update banner. Includes **Chats**, **Create**, **Agents**, **Space**, **More** (System/Light/Dark appearance, Enter sends, Show thinking, Picture model selector), and **Guide &amp; FAQs** (`/app/guide`) with a vertical second sidebar, accordions, search, and one-click chat handoff. [Use on iPhone](docs/phone.md) · [User Guide &amp; FAQs](docs/guide.md). |
 | 🤖 **12 Built-in Multi-Provider Agents** | Specialized roles (`engineer`, `code-reviewer`, `security-auditor`, `debugger`, `test-writer`, `refactorer`, `architect`, `explorer`, `doc-writer`, `sql-reviewer`, `devops-reviewer`, `researcher`) supporting **Ollama**, **OpenAI**, **Claude (Anthropic)**, **Gemini**, **OpenRouter**, and OpenAI-compatible APIs, with least-privilege tool allow-lists and human-in-the-loop approvals. |
 | 📁 **Space (Project Folders &amp; Docs)** | Admin-controlled **Project folders** (`Read only` or `Read and change`) scoped for agents, plus a searchable **Documents** library (PDF, Word `.docx`, text/code) with drag-and-drop upload and one-click **Use in chat**. |
+| 🗂️ **Projects, Archive &amp; Temporary Chats** | Group chats into projects whose instructions the model follows, archive and restore chats, or use a temporary chat that is never saved. |
 | 📄 **Isolated Document Parsing** | PDF and Word (`.docx`) attachments are extracted inside `doc-runner`, a network-less, read-only container with zero secrets or workspace mounts. |
-| 🎨 **Classic Page &amp; Integrations** | Embedded single-file classic UI (`internal/httpapi/ui.html`) accessible from **More** for **Dot** notifications, **Plugins** &amp; **Buffer** OAuth social posting, **Projects &amp; archive**, **Logs**, voice input, temporary chats, and full security/MFA settings (TOTP + Touch ID/Face ID passkeys). |
+| 🔌 **Plugins, Logs, Voice &amp; Settings** | Connect **Buffer** and set a policy for each tool, see problems and usage under **Logs**, dictate with Whisper on your Mac, hear replies read aloud, and secure the account with TOTP and Touch ID/Face ID passkeys. All in the app. |
+| 💼 **Job Search &amp; Mail** | Finds jobs on Reed or in an imported file, scores them by your rules and CV, and repeats it every day with a digest in Dot or by mail. **Mail** shows what the app sent to your own address. |
 | 🛡️ **Security by Default** | Host &amp; Origin allow-lists (DNS rebinding &amp; CSRF defense), prompt-injection untrusted-content wrapping (`guardrails`), strict JSON decoding for model outputs, per-user row isolation, `cap_drop: [ALL]`, and automatic log redaction. |
 | ⚡ **Tuned for 16 GB macOS &amp; Cloud** | Strict container memory limits, single-model GPU lease admission control (`internal/admission`), prompt prefix-cache preservation, and optional cloud-only deployment on Railway (`OLLAMA_BASE_URL=off`). |
 
@@ -193,7 +195,7 @@ flowchart TB
 | **gateway** | `cmd/gateway/Dockerfile` | `127.0.0.1:5210` | Default | `256 MB` | Go HTTP/SSE API server & embedded Web UI |
 | **postgres** | `postgres:17-alpine` | Internal (`5432`) | Default | `512 MB` | Persistent DB (auto-migrated on startup) |
 | **redis** | `redis:7-alpine` | Internal (`6379`) | Default | `192 MB` | Transient cache & rate limiting |
-| **mailpit** | `axllent/mailpit:v1.21.8` | Internal (`1025`), opt-in UI `18025` | Default | `128 MB` | Local SMTP sink for password resets |
+| **mailpit** | `axllent/mailpit:v1.21.8` | Internal (`1025`), opt-in UI `18025` | Default | `128 MB` | Local mail for password resets and job digests, read under **More → Mail** |
 | **doc-runner** | `cmd/doc-runner/Dockerfile` | Unix socket | Default | `256 MB` | Network-less PDF/DOCX extractor |
 | **workspace-runner** | `cmd/workspace-runner/Dockerfile` | Unix socket | `workspace` | `512 MB` | Network-less workspace tool sandbox |
 | **mcp-runner** | `cmd/mcp-runner/Dockerfile` | Internal (`8090`) | `mcp` | `384 MB` | MCP connector catalog & runner |
@@ -295,7 +297,7 @@ The [guide](docs/guide.md) has an example for each.
 
 ### Post with Buffer
 
-Open **More → Plugins**, press **Connect** next to Buffer and sign in. This part is in the classic page: open the chat there, click a picture and press **Post**: choose a channel, write the text, and save it as a draft or add it to the queue. [Post with Buffer](docs/buffer.md) has the details and limits.
+Open **More → Plugins**, press **Connect** next to Buffer and sign in. Then open a picture of a saved chat and press **Post with Buffer**: choose a channel, write the text, and save it as a draft or add it to the queue. [Post with Buffer](docs/buffer.md) has the details and limits.
 
 ### Logs
 
@@ -467,6 +469,7 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── install.sh             # Generates .env and local secrets/
 │   ├── https.sh & tunnel.sh   # Set up the addresses for a phone
 │   ├── workspace.sh           # Chooses the folder with your projects and checks that Docker may read it
+│   ├── import.sh              # Brings chats from the earlier EminentAi app
 │   ├── engines.sh             # Sets up the image and voice engines and builds the host bridge
 │   └── doctor.sh              # Environment and health diagnostics
 ├── internal/
@@ -483,7 +486,10 @@ Migrations in `migrations/` run automatically when `gateway` starts. Always add 
 │   ├── httpapi/               # HTTP/SSE handlers and embedded ui.html
 │   ├── hostbridge/ & hostengine/ # Bridge client, and the engine supervisor inside the bridge
 │   ├── image/                 # Image model catalog, sd-server adapter, GIF encoder & progress
+│   ├── jobs/ & jobrunner/     # Job search: rules, sources, schedule and digests
+│   ├── legacy/                # Reads the chats of the earlier app for the import
 │   ├── llm/                   # Routes each model to Ollama or a cloud API (Anthropic, OpenAI, compatible)
+│   ├── mail/                  # Sends mail, and reads Mailpit for the inbox
 │   ├── mcp/                   # Small MCP client (Streamable HTTP) and its OAuth sign-in
 │   ├── policy/                # Tool & human-approval policy engine
 │   ├── prompt/                # Context-window budgeting, recall of earlier messages & prompt assembly

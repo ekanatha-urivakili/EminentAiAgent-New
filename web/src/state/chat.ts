@@ -1,18 +1,21 @@
 import { ApiError, api, messageOf, newKey } from '../api/client';
-import { describeFit, followStream, type Reply } from '../api/stream';
+import { describeFit, followStream, type Outcome, type Reply } from '../api/stream';
 import type { Conversation, FileRef, Message, Started, Thread } from '../api/types';
 import {
   altOf, drawTextPage, imageModel, isMediaRequest, linksIn, photoForEngine, photoToChange, progressText, readJob, readLines, remixCount, remixText, requestText, resultText, titleOf,
   type Job, type Line, type Pic, type Plan,
 } from '../lib/media';
+import { forModel } from '../lib/temporary';
 import { picturesIn, preparePicture, readAsDataURL, readPicture } from '../lib/util';
-import { afterDelete, app, ask, beforeLeaving, currentModel, modelCan, navigate, patchConv, refreshConvs, refreshModels, toast } from './app';
+import { afterChange, afterDelete, app, ask, beforeLeaving, currentModel, modelCan, navigate, patchConv, refreshConvs, refreshModels, refreshPlugins, refreshProjects, toast } from './app';
 import { createStore } from './store';
 
-export interface Attachment { key: string; kind: 'image' | 'file'; name: string; src: string; ref: string; ready: boolean }
+export interface Attachment { key: string; kind: 'image' | 'file'; name: string; src: string; ref: string; text?: string; ready: boolean }
 
 interface ChatState {
   id: string; // of the open chat; empty for a new one
+  project: string; // where a new chat will be
+  temporary: boolean; // it is only here, and is never saved
   conv: Conversation | null;
   messages: Message[]; revision: number;
   loading: boolean; missing: string;
@@ -21,7 +24,7 @@ interface ChatState {
   notices: Record<string, string>; // what did not fit into the context, by message
   draft: string; attachments: Attachment[]; think: boolean;
 }
-const EMPTY = { id: '', conv: null, messages: [], revision: 0, loading: false, missing: '', busy: false, replyId: '', error: '' };
+const EMPTY = { id: '', project: '', temporary: false, conv: null, messages: [], revision: 0, loading: false, missing: '', busy: false, replyId: '', error: '' };
 export const chat = createStore<ChatState>({ ...EMPTY, notices: {}, draft: '', attachments: [], think: false });
 
 /** The reply that is being written. Apart from the rest, so that a token repaints only one message. */
@@ -32,7 +35,10 @@ export const live = createStore<Live>(QUIET);
 
 let visit = 0; // changes whenever another chat opens, so that late answers can tell they are late
 let closeStream = () => {};
+const cancel = (id: string) => void fetch(`/api/generations/${id}/cancel`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
 function letGo(): void {
+  const { temporary, replyId } = chat.get();
+  if (temporary && replyId) cancel(replyId); // nobody could read the rest of it
   visit++;
   closeStream();
   closeStream = () => {};
@@ -45,11 +51,17 @@ const threadOf = (conv: Conversation) => api<Thread>(`/api/branches/${branchOf(c
 const applyThread = (t: Thread) => chat.set({ messages: t.messages ?? [], revision: t.revision ?? 0 });
 const eventsOf = (id: string) => ({ id, events_url: `/api/generations/${id}/events` });
 
-export async function openChat(id: string): Promise<void> {
-  if (id === chat.get().id && !chat.get().missing) { void catchUp(); return; }
+afterChange((conv) => { if (chat.get().conv?.id === conv.id) chat.set({ conv }); });
+
+/** where: for a new chat, the project it will be in, or that it is a temporary one. */
+export async function openChat(id: string, where: { project?: string; temporary?: boolean } = {}): Promise<void> {
+  const { project = '', temporary = false } = where;
+  const now = chat.get();
+  if (id === now.id && temporary === now.temporary && !now.missing) { if (!id) chat.set({ project }); void catchUp(); return; }
   letGo();
   const mine = visit;
-  chat.set({ ...EMPTY, id, attachments: [] });
+  chat.set({ ...EMPTY, id, project, temporary, attachments: [] });
+  if (now.busy && now.id && !now.temporary) void refreshConvs(); // from here on the list has to be asked when that reply is ready
   if (!id) return;
   chat.set({ loading: true });
   try {
@@ -84,11 +96,10 @@ function rejoin(conv: Conversation, thread: Thread): void {
   if (thread.generation_id && thread.messages?.at(-1)?.role === 'user') follow(conv, eventsOf(thread.generation_id));
 }
 
-function follow(conv: Conversation, started: { id: string; events_url: string }, losses = 0): void {
-  const mine = visit;
+/** Shows a reply while it is written. ended gets what there is of it, also after another chat was opened. */
+function watch(started: { id: string; events_url: string }, ended: (outcome: Outcome, reply: Reply) => Promise<void>): void {
   chat.set({ busy: true, replyId: started.id, error: '' });
   live.set({ ...QUIET, on: true });
-  patchConv(conv.id, { generating: true });
   let frame = 0;
   let hintTimer = 0;
   let running = false;
@@ -104,25 +115,91 @@ function follow(conv: Conversation, started: { id: string; events_url: string },
       if (reply.running !== running || reply.text || reply.thinking) { running = reply.running; wait(reply); }
       if (!frame) frame = requestAnimationFrame(() => paint(reply)); // once per frame, however fast the tokens come
     },
-    async end(outcome, reply) {
+    end(outcome, reply) {
       cancelAnimationFrame(frame);
       clearTimeout(hintTimer);
       paint(reply);
-      if (reply.fit && reply.savedId) { const note = describeFit(reply.fit); chat.set((s) => ({ notices: { ...s.notices, [reply.savedId]: note } })); }
-      if (outcome === 'lost') await new Promise((done) => setTimeout(done, 400 * (losses + 1)));
-      if (mine !== visit) return;
-      const thread = await threadOf(conv).catch(() => null);
-      if (mine !== visit) return;
-      if (thread?.generation_id && thread.messages?.at(-1)?.role === 'user' && losses < 5) { applyThread(thread); follow(conv, eventsOf(thread.generation_id), losses + 1); return; }
-      if (thread) applyThread(thread);
-      const unanswered = chat.get().messages.at(-1)?.role === 'user';
-      chat.set({ busy: false, replyId: '', error: reply.error || (outcome === 'lost' && unanswered ? 'The connection was lost.' : '') });
-      live.set(QUIET);
-      patchConv(conv.id, { generating: false });
-      void refreshConvs();
+      void ended(outcome, reply);
     },
   });
   closeStream = () => { stop(); cancelAnimationFrame(frame); clearTimeout(hintTimer); };
+}
+const pause = (losses: number) => new Promise((done) => setTimeout(done, 400 * (losses + 1)));
+
+function follow(conv: Conversation, started: { id: string; events_url: string }, losses = 0): void {
+  const mine = visit;
+  patchConv(conv.id, { generating: true });
+  watch(started, async (outcome, reply) => {
+    if (reply.fit && reply.savedId) { const note = describeFit(reply.fit); chat.set((s) => ({ notices: { ...s.notices, [reply.savedId]: note } })); }
+    if (outcome === 'lost') await pause(losses);
+    if (mine !== visit) return;
+    const thread = await threadOf(conv).catch(() => null);
+    if (mine !== visit) return;
+    if (thread?.generation_id && thread.messages?.at(-1)?.role === 'user' && losses < 5) { applyThread(thread); follow(conv, eventsOf(thread.generation_id), losses + 1); return; }
+    if (thread) applyThread(thread);
+    const unanswered = chat.get().messages.at(-1)?.role === 'user';
+    chat.set({ busy: false, replyId: '', error: reply.error || (outcome === 'lost' && unanswered ? 'The connection was lost.' : '') });
+    live.set(QUIET);
+    patchConv(conv.id, { generating: false });
+    tellReply(outcome);
+    void refreshConvs();
+  });
+}
+
+// ---- Temporary chats ----
+
+const messageHere = (role: string, content: string, more: Partial<Message> = {}): Message => ({ id: newKey(), role, content, status: 'complete', created_at: new Date().toISOString(), ...more });
+
+/** Asks for the reply to the last of the messages. When that fails, the chat is as before. */
+async function askTemporary(messages: Message[], model = currentModel()): Promise<boolean> {
+  const mine = visit;
+  const before = chat.get().messages;
+  const sees = modelCan(model, 'vision');
+  if (!sees && picturesIn(messages.at(-1)!.content).length) { toast(`${model} cannot read pictures. Choose a model with vision.`); return false; }
+  chat.set({ busy: true, error: '', messages });
+  const sent = forModel(messages, sees);
+  try {
+    const started = await api<{ id: string; events_url: string }>('/api/chat/generations', 'POST', {
+      model: model || undefined, messages: sent.messages, think: chat.get().think && modelCan(model, 'thinking'),
+    }, { 'Idempotency-Key': newKey() });
+    if (mine !== visit) { cancel(started.id); return true; }
+    followTemporary(started, model, sent.left);
+    return true;
+  } catch (err) {
+    if (mine !== visit) return true;
+    chat.set({ busy: false, messages: before });
+    toast('Could not send: ' + messageOf(err));
+    return false;
+  }
+}
+
+function followTemporary(started: { id: string; events_url: string }, model: string, left: number, losses = 0): void {
+  const mine = visit;
+  watch(started, async (outcome, reply) => {
+    if (outcome === 'lost' && losses < 5) { // the gateway has the reply for a while, so it can be read again
+      await pause(losses);
+      if (mine === visit) followTemporary(started, model, left, losses + 1);
+      return;
+    }
+    if (mine !== visit) return;
+    if (reply.text) {
+      const status = outcome === 'done' ? 'complete' : outcome === 'cancelled' ? 'interrupted' : 'failed';
+      const answer = messageHere('assistant', reply.text, { thinking: reply.thinking || undefined, model, status });
+      const fit = { ...reply.fit, dropped_messages: (reply.fit?.dropped_messages ?? 0) + left };
+      chat.set((s) => ({ messages: [...s.messages, answer], notices: { ...s.notices, [answer.id]: describeFit(fit) } }));
+    }
+    chat.set({ busy: false, replyId: '', error: reply.error || (outcome === 'lost' ? 'The connection was lost.' : '') });
+    live.set(QUIET);
+    tellReply(outcome);
+  });
+}
+
+/** Tells another store that a reply was written completely while its chat was open. */
+export const afterReply = (fn: (reply: Message) => void) => { replied.add(fn); };
+const replied = new Set<(reply: Message) => void>();
+function tellReply(outcome: Outcome): void {
+  const last = chat.get().messages.at(-1);
+  if (outcome === 'done' && last?.role === 'assistant') for (const fn of replied) fn(last);
 }
 
 export function stopReply(): void {
@@ -140,7 +217,7 @@ export async function send(): Promise<void> {
   const pictures = attachments.filter((a) => a.kind === 'image');
   const attached = pictures.map((a) => ({ name: a.name, src: a.ref }));
   let job = readJob(text, app.get().models, attached);
-  if (!job && pictures.length === attachments.length) {
+  if (!job && !chat.get().temporary && pictures.length === attachments.length) {
     const photo = photoToChange(text, app.get().models, attached, messages);
     if (photo) job = { kind: 'image', prompt: text, photo, examples: [] };
   }
@@ -152,7 +229,7 @@ export async function send(): Promise<void> {
     return;
   }
   const refs = pictures.map((a) => `![${a.name.replace(/[[\]\n()]/g, '')}](${a.ref})`).join('\n');
-  const files = attachments.filter((a) => a.kind === 'file').map((a) => ({ id: a.ref, name: a.name }));
+  const files = attachments.filter((a) => a.kind === 'file').map((a) => ({ id: a.ref, name: a.name, text: a.text }));
   chat.set({ draft: '', attachments: [] });
   // Nothing was sent, so the text goes back into the box, before anything typed since.
   if (!await deliver([text, refs].filter(Boolean).join('\n\n'), files)) {
@@ -160,14 +237,20 @@ export async function send(): Promise<void> {
   }
 }
 
+const newConv = async () => (await api<{ conversation: Conversation }>('/api/conversations', 'POST', { title: '', project_id: chat.get().project || undefined })).conversation;
+
 async function deliver(content: string, files: FileRef[], replace?: Message): Promise<boolean> {
+  if (chat.get().temporary) {
+    const { messages } = chat.get();
+    return askTemporary([...messages.slice(0, replace ? messages.findIndex((m) => m.id === replace.id) : undefined), messageHere('user', content, { files })]);
+  }
   let conv = chat.get().conv;
   let created: Conversation | null = null;
   const mine = visit;
   chat.set({ busy: true, error: '' });
   try {
     if (!conv) {
-      conv = created = (await api<{ conversation: Conversation }>('/api/conversations', 'POST', { title: '' })).conversation;
+      conv = created = await newConv();
       if (mine !== visit) { void api(`/api/conversations/${conv.id}`, 'DELETE').catch(() => {}); return true; }
     }
     const { messages, revision, think } = chat.get();
@@ -205,7 +288,8 @@ export async function editMessage(m: Message, text: string): Promise<void> {
 
 /** Writes another answer: for a reply, or for a message of the person that has none. */
 export async function answerAgain(target: Message, model?: string): Promise<void> {
-  const { conv, busy, messages, revision, think } = chat.get();
+  const { conv, busy, messages, revision, think, temporary } = chat.get();
+  if (temporary && !busy) { await askTemporary(messages.slice(0, messages.findIndex((m) => m.id === target.id) + (target.role === 'user' ? 1 : 0)), model); return; }
   if (busy || !conv) return;
   if (target.role === 'user' && isMediaRequest(target.content)) { await make(readJob(target.content, app.get().models)!, true); return; }
   const mine = visit;
@@ -248,7 +332,8 @@ export async function rate(m: Message, value: number): Promise<void> {
 }
 
 export function deleteMessage(m: Message): void {
-  const { conv } = chat.get();
+  const { conv, temporary } = chat.get();
+  if (temporary) { chat.set((s) => ({ messages: s.messages.filter((x) => x.id !== m.id), error: '' })); return; }
   if (!conv) return;
   ask({
     title: 'Delete message?', ok: 'Delete', danger: true,
@@ -298,6 +383,7 @@ async function pictureFrom(link: string): Promise<Pic> {
 /** Makes pictures or a video and adds them to the chat. again: the request is in the chat already. False when nothing was added. */
 async function make(asked: Job, again = false): Promise<boolean> {
   if (chat.get().busy) return false;
+  if (chat.get().temporary) { toast('Pictures and videos are saved, so they are made in a normal chat.'); return false; }
   const here = visit;
   if (objection(asked)) { // it may have been set up since the page opened
     chat.set({ busy: true }); // or a second tap would start the job twice
@@ -322,7 +408,7 @@ async function make(asked: Job, again = false): Promise<boolean> {
     if (job.kind === 'remix') {
       for (const link of linksIn(job.prompt)) job = { ...job, prompt: job.prompt.replace(link, '').replace(/[ \t]+/g, ' ').trim(), examples: [...job.examples, await pictureFrom(link)] };
     }
-    if (!conv) conv = created = (await api<{ conversation: Conversation }>('/api/conversations', 'POST', { title: '' })).conversation;
+    if (!conv) conv = created = await newConv();
     if (!conv.title || /^new chat$/i.test(conv.title)) {
       conv = { ...conv, title: titleOf(job.prompt) };
       await api(`/api/conversations/${conv.id}`, 'PATCH', { title: conv.title });
@@ -435,26 +521,28 @@ export async function attach(files: File[]): Promise<void> {
       if (image) {
         const src = await preparePicture(file);
         change({ src });
-        change({ ref: (await api<{ url: string }>('/api/uploads', 'POST', { data: src })).url, ready: true });
+        change(chat.get().temporary ? { ref: src, ready: true } : { ref: (await api<{ url: string }>('/api/uploads', 'POST', { data: src })).url, ready: true });
       } else {
         const data = await readAsDataURL(file);
-        const saved = await api<FileRef>('/api/files', 'POST', { name: file.name, data: data.slice(data.indexOf(',') + 1), temporary: false });
-        change({ ref: saved.id, name: saved.name, ready: true });
+        const saved = await api<FileRef>('/api/files', 'POST', { name: file.name, data: data.slice(data.indexOf(',') + 1), temporary: chat.get().temporary });
+        change({ ref: saved.id ?? '', name: saved.name, text: saved.text, ready: true });
       }
     } catch (err) { toast(`${file.name}: ${messageOf(err)}`); detach(key); }
   }
 }
 /** Starts a new chat with a document that is already in Space. */
-export async function askAbout(file: FileRef): Promise<void> {
-  await openChat(''); // first, because opening another chat clears the attachments
+export async function askAbout(file: FileRef, project = ''): Promise<void> {
+  await openChat('', { project }); // first, because opening another chat clears the attachments
   chat.set((s) => ({ attachments: [...s.attachments.filter((a) => a.ref !== file.id), { key: newKey(), kind: 'file', name: file.name, src: '', ref: file.id, ready: true }] }));
-  navigate('/app/new');
+  navigate(project ? `/app/p/${project}/new` : '/app/new');
 }
 export const detach = (key: string) => chat.set((s) => ({ attachments: s.attachments.filter((a) => a.key !== key) }));
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || app.get().phase !== 'ready') return;
   void refreshConvs();
+  void refreshProjects();
+  void refreshPlugins(); // Buffer may have been connected in another tab
   void catchUp();
   void refreshModels(); // Ollama may have been started since
 });

@@ -48,6 +48,7 @@ services:
       REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
       SMTP_HOST: "mailpit"
       SMTP_PORT: "1025"
+      MAILPIT_URL: "http://mailpit:8025" # people read mail for their own address in the app
       PUBLIC_URL: "http://localhost:${GATEWAY_PORT:-5210}" # passkeys do not work on an IP address
       EXTRA_PUBLIC_URLS: "${LAN_URL:-},${TUNNEL_URL:-}" # further addresses; see docs/phone.md
       SETUP_TOKEN: "${SETUP_TOKEN:-}"

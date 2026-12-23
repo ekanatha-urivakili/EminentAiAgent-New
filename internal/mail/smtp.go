@@ -1,9 +1,14 @@
 package mail
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"mime"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -41,6 +46,33 @@ func (c *Client) SendPasswordReset(ctx context.Context, to, resetURL string) err
 
 	if err := c.send(ctx, cleanTo, []byte(msg)); err != nil {
 		return fmt.Errorf("smtp send reset mail: %w", err)
+	}
+	return nil
+}
+
+// SendText delivers a plain text mail to one address.
+func (c *Client) SendText(ctx context.Context, to, subject, text string) error {
+	addr, err := mail.ParseAddress(to)
+	if err != nil {
+		return errors.New("the address cannot receive mail")
+	}
+	var body bytes.Buffer
+	w := quotedprintable.NewWriter(&body)
+	_, _ = w.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n")))
+	_ = w.Close()
+	msg := strings.Join([]string{
+		"From: " + c.from,
+		"To: " + addr.Address,
+		"Subject: " + mime.QEncoding.Encode("utf-8", strings.Join(strings.Fields(subject), " ")),
+		"Date: " + time.Now().Format(time.RFC1123Z),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: quoted-printable",
+		"",
+		body.String(),
+	}, "\r\n")
+	if err := c.send(ctx, addr.Address, []byte(msg)); err != nil {
+		return fmt.Errorf("smtp send mail: %w", err)
 	}
 	return nil
 }

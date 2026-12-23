@@ -372,6 +372,69 @@ func TestTurn_FilesInstructionsAndCapabilities(t *testing.T) {
 	}
 }
 
+// The instructions of a project were saved and shown, but never sent to the model.
+func TestTurn_FollowsTheInstructionsOfItsProject(t *testing.T) {
+	alice, model, _, base := newTurnServer(t)
+	bob := register(t, base, "bob@x.io")
+	project := func(c *client, instructions string) string {
+		t.Helper()
+		code, out := c.do("POST", "/api/projects", obj{"name": "p", "instructions": instructions})
+		if code != http.StatusCreated {
+			t.Fatalf("project %d %v", code, out)
+		}
+		return out["project"].(obj)["id"].(string)
+	}
+	ask := func(branch string) string {
+		t.Helper()
+		alice.turn(branch, obj{"content": "hello"})
+		alice.thread(branch)
+		return model.last().Messages[0].Content
+	}
+	alice.do("PUT", "/api/settings", obj{"instructions": obj{"enabled": true, "about": "", "style": "Use metric units"}})
+	id := project(alice, "Answer as a pirate")
+	conv, branch := alice.newConversation("a")
+	if got := ask(branch); strings.Contains(got, "pirate") {
+		t.Errorf("a chat without a project got its instructions: %q", got)
+	}
+	if code, _ := alice.do("PATCH", "/api/conversations/"+conv, obj{"project_id": id}); code != http.StatusOK {
+		t.Fatalf("move %d", code)
+	}
+	first := ask(branch)
+	if a, b := strings.Index(first, "Use metric units"), strings.Index(first, "Answer as a pirate"); a < 0 || b < a {
+		t.Errorf("personal instructions, then those of the project: %q", first)
+	}
+	if ask(branch) != first {
+		t.Error("the system message changed between turns, which defeats the prefix cache")
+	}
+	if code, _ := alice.do("PATCH", "/api/conversations/"+conv, obj{"project_id": project(bob, "Leak")}); code != http.StatusNotFound {
+		t.Errorf("moved into a project of someone else: %d", code)
+	}
+	alice.do("DELETE", "/api/projects/"+id, nil)
+	if got := ask(branch); strings.Contains(got, "pirate") || !strings.Contains(got, "Use metric units") {
+		t.Errorf("after the project was deleted: %q", got)
+	}
+}
+
+func TestStateless_FollowsPersonalInstructions(t *testing.T) {
+	alice, model, _, base := newTurnServer(t)
+	alice.do("PUT", "/api/settings", obj{"instructions": obj{"enabled": true, "about": "", "style": "Use metric units"}})
+	ask := func(c *client) string {
+		t.Helper()
+		code, out := c.do("POST", "/api/chat/generations", obj{"messages": []obj{{"role": "user", "content": "hi"}}})
+		if code != http.StatusAccepted {
+			t.Fatalf("start %d %v", code, out)
+		}
+		c.raw("GET", out["events_url"].(string), nil) // until it ends
+		return model.last().Messages[0].Content
+	}
+	if got := ask(alice); !strings.Contains(got, "Use metric units") {
+		t.Errorf("a temporary chat ignored them: %q", got)
+	}
+	if got := ask(register(t, base, "bob@x.io")); strings.Contains(got, "metric") {
+		t.Errorf("bob got the instructions of alice: %q", got)
+	}
+}
+
 func TestTurn_ChatsAreIsolatedBetweenAccounts(t *testing.T) {
 	alice, model, _, base := newTurnServer(t)
 	bob := register(t, base, "bob@x.io")
