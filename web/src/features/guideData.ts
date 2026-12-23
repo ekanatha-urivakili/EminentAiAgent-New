@@ -3,6 +3,8 @@ export type GuideCategory = 'models' | 'chat' | 'skills' | 'agents' | 'create' |
 export interface GuideExample {
   label: string;
   text: string;
+  /** Optional ready-to-send prompt text when `text` includes extra instructions (e.g. "Attach file, then ask: ..."). */
+  prompt?: string;
   kind: 'chat' | 'agent' | 'shell' | 'config';
   agent?: string;
 }
@@ -127,8 +129,18 @@ export const GUIDE_ITEMS: GuideItem[] = [
       'For images, pick a vision-capable model (such as local qwen3.5:4b, Claude, or OpenAI).',
     ],
     examples: [
-      { label: 'Analyze an attached PDF or contract', kind: 'chat', text: 'Attach report.pdf, then ask: List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.' },
-      { label: 'Inspect an attached UI screenshot or architecture diagram', kind: 'chat', text: 'Attach screenshot.png, then ask: Explain every component shown in this diagram and highlight potential single points of failure.' },
+      {
+        label: 'Analyze an attached PDF or contract',
+        kind: 'chat',
+        text: 'Attach report.pdf, then ask: List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.',
+        prompt: 'List all action items, owners, and deadlines mentioned in this document. If any deadline is missing, say so.',
+      },
+      {
+        label: 'Inspect an attached UI screenshot or architecture diagram',
+        kind: 'chat',
+        text: 'Attach screenshot.png, then ask: Explain every component shown in this diagram and highlight potential single points of failure.',
+        prompt: 'Explain every component shown in this diagram and highlight potential single points of failure.',
+      },
     ],
   },
   {
@@ -143,7 +155,7 @@ export const GUIDE_ITEMS: GuideItem[] = [
       'In the classic page top bar, click the ghost icon for a Temporary chat that is never saved to history.',
     ],
     examples: [
-      { label: 'Search past technical decisions', kind: 'chat', text: 'In the Chats search bar, type: postgres migration OR passkey' },
+      { label: 'Search past technical decisions', kind: 'config', text: 'In the Chats search bar, type: postgres migration OR passkey' },
     ],
   },
   {
